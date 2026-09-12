@@ -1,0 +1,21 @@
+# Gradle / Forge
+.gradle/
+build/
+out/
+run/
+eclipse/
+.idea/
+*.iml
+.settings/
+.classpath
+.project
+bin/
+
+# Native artifacts (never commit pulled natives)
+natives/
+*.log
+hs_err_pid*.log
+
+# Local scratch / device dumps
+tmp/
+*.hexdump
