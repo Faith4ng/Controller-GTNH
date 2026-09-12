@@ -105,4 +105,6 @@
 | Linux Panama 传输层 | 已编译 + 已执行（libc 符号绑定与 `/sys` 枚举跑通），**但没有设备** |
 | Windows Panama 传输层 | 已编译，**从未执行**；x64-only，最可能的坑是 `SP_DEVICE_INTERFACE_DATA.cbSize=32` / detail `cbSize=8` |
 | hid4java 传输层 | 已编译，未跑硬件 |
-| E1 / E2 / E3 / E4 / E5 | **未开始**（手柄现在未插入：Windows 侧 `VID_28DE` 枚举计数 = 0，Xbox 手柄也不在） |
+| E1 / E3 / E4 / E5 | **未开始** |
+| **E2** | **第一轮已跑（2026-09-13，Windows + Puck + JDK 25 + Panama FFM）——结论：硬件可行已证**：lizard-off + 3s 心跳成立、≈265Hz、触控板坐标/压力、IMU、握持传感、电池报告全部可读。待查：54B Full MTU、len=108 合并帧、`seq=123` 异常帧家族、`0x7B` 未知报告、触觉是否真震。详见 `docs/findings-E2.md` |
+| 探针已修 | ① `--transport=hid4java` 的 classpath bug（`-jar` 忽略 classpath）② 拆帧与 `seq` 成帧统计③ 54B Full MTU 的四元数解析 + selftest 断言（现 34 项） |

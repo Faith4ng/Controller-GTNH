@@ -16,6 +16,8 @@ public final class Frame {
     public long imuTimestamp = -1;
     public boolean hasImu;
     public short accelX, accelY, accelZ, gyroX, gyroY, gyroZ;
+    public boolean hasQuat;
+    public short quatW, quatX, quatY, quatZ;
 
     public int batteryChargeState = -1, batteryLevel = -1;
     public int wirelessState = -1;
@@ -50,6 +52,10 @@ public final class Frame {
                 sb.append(String.format(" | gyro %.1f,%.1f,%.1f dps accel %.2f,%.2f,%.2f g ts=%dus",
                         Triton.gyroDps(gyroX), Triton.gyroDps(gyroY), Triton.gyroDps(gyroZ),
                         Triton.accelG(accelX), Triton.accelG(accelY), Triton.accelG(accelZ), imuTimestamp));
+                if (hasQuat) {
+                    sb.append(String.format(" quat %.3f,%.3f,%.3f,%.3f",
+                            quatW / 16384f, quatX / 16384f, quatY / 16384f, quatZ / 16384f));
+                }
             }
         } else if ("battery".equals(kind)) {
             sb.append(String.format(" | chargeState=%d level=%d%%", batteryChargeState, batteryLevel));

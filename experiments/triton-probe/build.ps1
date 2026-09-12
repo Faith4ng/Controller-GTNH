@@ -73,10 +73,11 @@ if ($LASTEXITCODE -ne 0) { throw "jar failed" }
 
 switch ($Cmd) {
     'build' { }
-    'run'   { & java -jar triton-probe.jar --selftest; exit $LASTEXITCODE }
-    'list'  { & java '--enable-native-access=ALL-UNNAMED' -jar triton-probe.jar --list }
+    'run'   { & java -cp "triton-probe.jar;$lib\*" controllergtnh.probe.Probe --selftest; exit $LASTEXITCODE }
+    'list'  { & java '--enable-native-access=ALL-UNNAMED' -cp "triton-probe.jar;$lib\*" controllergtnh.probe.Probe --list }
     'probe' {
-        $args = @('--enable-native-access=ALL-UNNAMED', '-jar', 'triton-probe.jar',
+        $args = @('--enable-native-access=ALL-UNNAMED', '-cp', "triton-probe.jar;$lib\*",
+                  'controllergtnh.probe.Probe',
                   "--transport=$Transport", "--seconds=$Seconds")
         if ($Raw)  { $args += '--raw' }
         if ($Imu)  { $args += '--imu' }

@@ -73,8 +73,8 @@ unzip -l triton-probe.jar | sed -n '1,12p'
 cmd="${1:-build}"; shift || true
 case "$cmd" in
   build) ;;
-  run)   exec java -jar triton-probe.jar --selftest ;;
-  list)  exec java --enable-native-access=ALL-UNNAMED -jar triton-probe.jar --list ;;
-  probe) exec java --enable-native-access=ALL-UNNAMED -jar triton-probe.jar "$@" ;;
+  run)   exec java -cp "triton-probe.jar:$LIB/*" controllergtnh.probe.Probe --selftest ;;
+  list)  exec java --enable-native-access=ALL-UNNAMED -cp "triton-probe.jar:$LIB/*" controllergtnh.probe.Probe --list ;;
+  probe) exec java --enable-native-access=ALL-UNNAMED -cp "triton-probe.jar:$LIB/*" controllergtnh.probe.Probe "$@" ;;
   *) echo "unknown command: $cmd"; exit 64 ;;
 esac

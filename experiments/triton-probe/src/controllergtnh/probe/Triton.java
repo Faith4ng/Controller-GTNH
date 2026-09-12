@@ -267,8 +267,18 @@ public final class Triton {
             f.accelZ = s16(d, p); p += 2;
             f.gyroX = s16(d, p); p += 2;
             f.gyroY = s16(d, p); p += 2;
-            f.gyroZ = s16(d, p);
+            f.gyroZ = s16(d, p); p += 2;
             f.hasImu = true;
+        }
+        // TritonMTUFull_t appends the fused quaternion (4 x s16) after the raw IMU block.
+        // Hardware observation (2026-09-13, Puck link): reports arrive 54 bytes total
+        // (id + 53 payload), i.e. the *Full* MTU, so this branch is the normal case.
+        if ((payloadLen + 1 - p) >= 8) {
+            f.quatW = s16(d, p); p += 2;
+            f.quatX = s16(d, p); p += 2;
+            f.quatY = s16(d, p); p += 2;
+            f.quatZ = s16(d, p);
+            f.hasQuat = true;
         }
         return f;
     }

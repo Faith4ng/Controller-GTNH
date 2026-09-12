@@ -50,16 +50,18 @@ Minecraft **1.7.10 / Forge** 的游戏手柄支持 mod，首发目标设备为 *
 
 | 文件 | 内容 |
 |---|---|
-| `docs/RESEARCH.md` | 调研证据库（四路子调查的全部结论 + 源 URL + 未核实项） |
-| `docs/PROTOCOL.md` | Triton 裸 HID 协议要点（报告布局、Lizard Mode、IMU、触觉） |
-| `docs/ARCHITECTURE.md` | mod 架构草案：可插拔 input backend、MC 补丁点、模块划分 |
-| `docs/EXPERIMENTS.md` | **Go/No-Go 实验**（E1–E3），决定 backend 优先级 |
-| `docs/RISKS.md` | 风险登记册 |
-| `docs/DECISIONS.md` | 决策清单（grill-me 的落点，含未决项） |
+| `docs/RESEARCH.md` | 调研证据库（**五路**子调查的全部结论 + 源 URL + 未核实项） |
+| `docs/PROTOCOL.md` | Triton 裸 HID 协议要点（报告布局、Lizard Mode、IMU、触觉、平台差异） |
+| `docs/ARCHITECTURE.md` | mod 架构：可插拔 input backend、MC 补丁点、模块划分、验收清单 |
+| `docs/EXPERIMENTS.md` | **Go/No-Go 实验 E1–E5**（含当前进度）——开工先读这个 |
+| `docs/findings-E2.md` | **E2 实测记录**（Puck 拓扑、≈265Hz、触控板/IMU 已可用、成帧待查项） |
+| `docs/RISKS.md` | 风险登记册 R1–R19 |
+| `docs/DECISIONS.md` | 决策清单 D1–D11 + 实现进度表 |
+| `experiments/triton-probe/` | E2 探针（Java，双传输层：Panama FFM / hid4java），`--selftest` 已过 |
 
 ## 当前状态
 
-`research-complete / decisions-locked / pre-experiment`。调研已结束（2026-09-12，四路子调查），计划已于 2026-09-13 经 grill-me 锁定（见 `docs/DECISIONS.md`）。**尚未写任何实现代码**，四个实机实验未做。
+`research-complete / decisions-locked / **E2 第一轮已跑（硬件可行已证）**`。调研结束（2026-09-12，五路）；计划 2026-09-13 经 grill-me 锁定；E2 首轮实测结论见 `docs/findings-E2.md`。**尚未写 mod 代码**，E1/E3/E4/E5 未做。
 
 **承诺范围：只承诺做到 T1（MVP）**；T2/T3 各为独立可停点。个人项目，无维护承诺——协议逆向自 SDL，Valve 固件更新可能随时破坏兼容性。
 

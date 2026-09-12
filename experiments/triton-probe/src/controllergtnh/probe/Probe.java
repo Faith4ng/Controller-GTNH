@@ -16,7 +16,7 @@ import java.util.List;
  *   --print=all|state|events   output verbosity (default events)
  *   --no-lizard-off            do not disable lizard mode (to observe the default)
  *   --raw                      hex dump the first frames (see --raw-limit)
- *   --raw-limit=N              how many frames --raw dumps (default 20)
+ *   --raw-limit=N              how many frames --raw dumps (default 20, 0 = all)
  *   --selftest                 offline protocol checks, no hardware needed
  * </pre>
  */
@@ -108,6 +108,7 @@ public final class Probe {
         final Transport tf = t;
         final boolean vRaw = verboseRaw;
         final String pMode = printMode;
+        final byte[] scratch = new byte[128];
         final byte[] buf = new byte[128];
 
         Thread reader = new Thread(new Runnable() {
@@ -122,19 +123,36 @@ public final class Probe {
                         return;
                     }
                     if (n <= 0) continue;
-                    normalize(buf, n, stats);
-                    Frame f = Triton.parse(buf, n);
-                    stats.count(f);
-                    if (f == null) continue;
-                    // Only dump the first RAW_LIMIT frames: at ~250Hz a full --raw run
-                    // would bury the useful lines under thousands of hex dumps.
-                    if (vRaw && stats.total <= rawLimit) {
-                        System.out.println("  raw len=" + n + " " + Triton.firstBytes(buf, n, n));
-                    } else if (vRaw && stats.total == rawLimit + 1) {
-                        System.out.println("  raw: (first " + rawLimit
-                                + " frames only; raise with --raw-limit=N)");
+                    stats.lenHist.merge(n, 1, Integer::sum);
+                    // Observed on the Puck link: len=108 == 2*54, i.e. the dongle coalesces
+                    // two 54-byte state reports into one HID report. Split exact multiples so
+                    // the seq monotonicity check measures the device, not our framing.
+                    boolean split = n > 54 && n % 54 == 0;
+                    if (split) stats.coalesced++;
+                    for (int off = 0; off < n; off += (split ? 54 : n)) {
+                        byte[] b;
+                        int len;
+                        if (split) {
+                            b = scratch;
+                            len = 54;
+                            System.arraycopy(buf, off, b, 0, len);
+                        } else {
+                            b = buf;
+                            len = n;
+                        }
+                        normalize(b, len, stats);
+                        Frame f = Triton.parse(b, len);
+                        stats.count(f);
+                        if (f == null) continue;
+                        if (vRaw && (rawLimit <= 0 || stats.total <= rawLimit)) {
+                            System.out.println("  raw len=" + len + (split ? " (split) " : " ")
+                                    + Triton.firstBytes(b, len, len));
+                        } else if (vRaw && rawLimit > 0 && stats.total == rawLimit + 1) {
+                            System.out.println("  raw: (first " + rawLimit + " frames only;"
+                                    + " --raw-limit=0 dumps all)");
+                        }
+                        if (shouldPrint(f, pMode, stats)) System.out.println(f.summary());
                     }
-                    if (shouldPrint(f, pMode, stats)) System.out.println(f.summary());
                 }
             }
         }, "triton-read");
@@ -390,7 +408,23 @@ public final class Probe {
         fails += check("trigger half", Float.toString(Triton.trigger((short) 16384)), "0.5");
         fails += checkNear("trigger full", Triton.trigger((short) 32767), 1.0f, 0.001f);
 
-        // 5. short report must not throw
+        // 5. the 54-byte "Full" MTU (with fused quaternion) is what the Puck link
+        // actually delivered on 2026-09-13, so lock its offsets too
+        byte[] full = new byte[1 + 53];
+        full[0] = (byte) Triton.RPT_STATE;
+        System.arraycopy(rpt, 1, full, 1, 45);   // reuse the common payload prefix
+        full[1] = 5;                              // seq
+        putS16(full, 46, (short) 16384);                      // quat W
+        putS16(full, 48, (short) -1);                         // quat X
+        putS16(full, 50, (short) 2);                          // quat Y
+        putS16(full, 52, (short) 3);                          // quat Z
+        Frame fq = Triton.parse(full, full.length);
+        fails += check("full mtu hasImu", fq.hasImu, true);
+        fails += check("full mtu hasQuat", fq.hasQuat, true);
+        fails += check("quatW offset", fq.quatW, 16384);
+        fails += check("quatZ offset", fq.quatZ, 3);
+
+        // 6. short report must not throw
         byte[] truncated = new byte[8];
         truncated[0] = (byte) Triton.RPT_STATE;
         fails += check("truncated handled", Triton.parse(truncated, truncated.length).kind, "TOO_SHORT");
@@ -433,6 +467,12 @@ public final class Probe {
         int idPresent, idStripped, idStrayLeading, idUnknown;
         int lastId;
         int lizardRefreshes;
+        long coalesced;
+        final java.util.Map<Integer, Integer> lenHist = new java.util.TreeMap<Integer, Integer>();
+        // seq is a u8 counter on state reports: tracking it tells us whether the byte
+        // stream we are slicing is actually well framed.
+        int lastSeq = -1;
+        long seqInOrder, seqDup, seqJump;
         volatile boolean ioFailed;
 
         boolean stateChanged(Frame f) {
@@ -443,11 +483,24 @@ public final class Probe {
             return false;
         }
 
+        void trackSeq(Frame f) {
+            if (f.seq < 0) return;
+            if (lastSeq >= 0) {
+                int delta = (f.seq - lastSeq + 256) & 0xFF;
+                if (delta == 1) seqInOrder++;
+                else if (delta == 0) seqDup++;
+                else seqJump++;
+            }
+            lastSeq = f.seq;
+        }
+
         void count(Frame f) {
             if (f == null) return;
             total++;
-            if ("state".equals(f.kind) || "state(ts)".equals(f.kind)) stateFrames++;
-            else if ("battery".equals(f.kind)) batteryFrames++;
+            if ("state".equals(f.kind) || "state(ts)".equals(f.kind)) {
+                stateFrames++;
+                trackSeq(f);
+            } else if ("battery".equals(f.kind)) batteryFrames++;
             else if ("wireless".equals(f.kind)) wirelessFrames++;
             else if ("TOO_SHORT".equals(f.kind)) tooShort++;
             else unknownFrames++;
@@ -460,6 +513,9 @@ public final class Probe {
                     stateFrames > 0 ? "LIZARD MODE IS OFF -- raw state reports flowing" : "NONE -- still in lizard mode or device silent");
             System.out.printf("  battery/wireless: %d/%d  unknown: %d  too-short: %d%n",
                     batteryFrames, wirelessFrames, unknownFrames, tooShort);
+            System.out.printf("read lengths     : %s  coalesced-splits=%d%n", lenHist, coalesced);
+            System.out.printf("seq framing      : +1=%d dup=%d jump=%d  (jump>0 means the byte stream is NOT cleanly framed)%n",
+                    seqInOrder, seqDup, seqJump);
             System.out.printf("report-id bytes  : present-in-stream=%d stripped-by-OS=%d stray-leading=%d unknown=%d%n",
                     idPresent, idStripped, idStrayLeading, idUnknown);
             System.out.printf("lizard heartbeats: %d (3s interval, watchdog is ~8s)%n", lizardRefreshes);
