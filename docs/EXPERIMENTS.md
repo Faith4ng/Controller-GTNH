@@ -7,7 +7,8 @@
 | **E2** | **PASS**（Windows 11 + Puck + JDK 25，Panama 与 hid4java 两条链路均通） | `docs/findings-E2.md` |
 | **E1** | **初步 PASS**：Steam 运行时仍能收到 5311 帧 `0x42`@265.8Hz。待“Steam Input 真正接管”的加强版 | `09-E1-steam-open.txt` |
 | **E3** | 未开始（需 LWJGL2/JInput 枚举探针） |
-| **E4 / E5** | 未开始（需真实 Forge 工程） |
+| **E5** | **前半已证（2026-09-13）**：官方 GTNH starter 工具链在本机跑通，`:reobfJar` 产出的 class 是 **major=52（Java 8 字节码）** → RFG 路线确实能产出可在 JDK 8 上运行的 jar。仍待：把这个 jar 丢进**真·vanilla Forge 1.7.10 + JDK 8** 实例里验加载（后半）|
+| **E4** | 未开始（`backend-panama.jar` 嵌套 + 私有 `URLClassLoader`）。**注意：jabel 把编译 toolchain 钉在 JDK 17，`java.lang.foreign` 不在主 source set 类路径上** → E4 不是优化项，是唯一可行路径 |
 | E2 遗留 | `0x7B` 未知报告未命名；四元数量纲未确认；触觉未分通道；有线 `1302` 未对照 |
 
 **开工顺序**：E1 加强版 + 触觉/未知报告分拆（同一轮跑完）→ E3 → E4/E5 → T1 MVP。

@@ -130,3 +130,34 @@ java -version                       # 期望 25.x（daemon 需要 25）
 离线只会**跳过** `updateBuildScript` 的更新检查（`UpdaterModule.isOffline`）。
 `./gradlew runServer` 另需 `run/server/eula.txt`（CI 里是显式 `echo "eula=true"`），
 `runClient` 不需要。
+
+---
+
+## 八、**首次构建实测结果（2026-09-13 02:00，用户机器 / WSL / JDK 25.0.4）**
+
+```
+./gradlew setupDecompWorkspace   ->  BUILD SUCCESSFUL in 47s   (16 tasks)
+./gradlew build                  ->  FAILED :spotlessJavaCheck  (仅格式)
+./gradlew spotlessApply build    ->  BUILD SUCCESSFUL in 6s    (29 tasks)
+```
+
+已证实的事实：
+
+| 检查 | 结果 |
+|---|---|
+| Gradle daemon 起在 JDK 25 + wrapper 9.3.1 | ✓（`Starting a Gradle Daemon`，无需预装 Gradle） |
+| Forge 10.13.4.1614 decompile / **311 patches** / **589 missing generics** 注入 | ✓（`remapDecompiledJar`、`compilePatchedMcJava` 绿） |
+| `git tag v0.0.1` 被 git-version 解析 | ✓ 产物名 `controllergtnh-v0.0.1.jar` |
+| `generateGradleTokenClass` 生成 token 类 | ✓ `com/controllergtnh/Tags.class`（`public static final String VERSION`） |
+| **jabel 生效** | ✓ 日志 `Jabel: initialized` |
+| **字节码 = Java 8** | ✓ `javap -v` → `major version: 52`（`HidLink.class`、`ControllerState.class`） |
+| `:jar` + `:reobfJar` | ✓ `build/libs/` 三个产物（主 jar / `-dev` / `-sources`） |
+
+**教训（写进流程）**：GTNH 约定**强制 spotless（palantir 风格）+ checkstyle**。
+任何手写 Java 在 `build` 之前必须先 `./gradlew spotlessApply`，否则 `check` 阶段必红。
+所以**格式不是人工审查项**，是构建前置动作——不要为格式手工返工，也不要因为
+"格式被自动改了很多行"而怀疑语义变了（这次 4 个契约文件全被重排，语义未变）。
+
+另：`Build script update from 2.0.20 to 2.0.29 available!` —— 这是 `UpdaterModule` 的正常提示。
+**当前不动它**：等 T1 逻辑层稳定后再单独一次 commit 跑 `./gradlew updateBuildScript`，
+免得把"工具链变更"和"代码变更"混在一次改动里排查。
