@@ -146,6 +146,7 @@ public final class Probe {
                         Frame f = Triton.parse(b, len);
                         stats.count(f);
                         if (f == null) continue;
+                        if (f.hasImu) stats.trackVibration(f);
                         if (vRaw && (rawLimit <= 0 || stats.total <= rawLimit)) {
                             System.out.println("  raw len=" + len + (split ? " (split) " : " ")
                                     + Triton.firstBytes(b, len, len));
@@ -161,7 +162,8 @@ public final class Probe {
         reader.setDaemon(true);
         reader.start();
 
-        long end = System.currentTimeMillis() + seconds * 1000L;
+        final long t0 = System.currentTimeMillis();
+        long end = t0 + seconds * 1000L;
         long lastLizard = System.currentTimeMillis();
         while (System.currentTimeMillis() < end && !stats.ioFailed) {
             Thread.sleep(100);
@@ -178,7 +180,7 @@ public final class Probe {
 
         if (list.contains("--rumble-demo")) {
             quietFrames = true;
-            rumbleDemo(t);
+            rumbleDemo(t, stats);
         } else if (rumble != null) {
             int comma = rumble.indexOf(',');
             int left = comma < 0 ? Integer.parseInt(rumble) : Integer.parseInt(rumble.substring(0, comma));
@@ -192,7 +194,7 @@ public final class Probe {
             }
         }
 
-        stats.report(seconds);
+        stats.report(System.currentTimeMillis() - t0);
         t.close();
         System.exit(stats.stateFrames > 0 ? 0 : 3);
     }
@@ -205,7 +207,7 @@ public final class Probe {
      * "right" the high-frequency one. Driving them separately is the only way to learn
      * which physical actuator (grip vs trackpad) each one is, by hand.
      */
-    private static void rumbleDemo(Transport t) throws Exception {
+    private static void rumbleDemo(Transport t, Stats stats) throws Exception {
         int[][] steps = {{0, 0}, {40000, 0}, {0, 40000}, {40000, 40000}, {0, 0}};
         String[] label = {"silence (baseline)", "LOW-FREQ only (report field 'left')",
                 "HIGH-FREQ only (report field 'right')", "BOTH", "silence (stop)"};
@@ -213,13 +215,18 @@ public final class Probe {
         for (int i = 0; i < steps.length; i++) {
             System.out.println("  >>> STEP " + (i + 1) + "/" + steps.length + ": " + label[i]
                     + "  (" + System.currentTimeMillis() + ")");
+            stats.resetVibration();
             long stop = System.currentTimeMillis() + 2000;
             while (System.currentTimeMillis() < stop) {
                 t.sendOutputReport(Triton.rumble(steps[i][0], steps[i][1]));
                 Thread.sleep(40);
             }
+            double[] v = stats.vibrationRms();
+            System.out.printf("      measured during that step: accel rms=%.4f g  gyro rms=%.1f dps%n",
+                    v[0], v[1]);
         }
-        System.out.println("=== demo done ===");
+        System.out.println("=== demo done: compare the rms numbers -- a silent step must sit at the");
+        System.out.println("    baseline and an actuating one should be clearly above it ===");
     }
 
     private static int tf2Send(Transport t, byte[] report) {
@@ -515,7 +522,7 @@ public final class Probe {
         int lizardRefreshes;
         long coalesced;
         final java.util.Map<Integer, Integer> mystery = new java.util.TreeMap<Integer, Integer>();
-        int mysteryPrinted;
+        final java.util.Map<Integer, Integer> mysteryPrinted = new java.util.HashMap<Integer, Integer>();
         final java.util.Map<Integer, Integer> lenHist = new java.util.TreeMap<Integer, Integer>();
         // seq is a u8 counter on state reports: tracking it tells us whether the byte
         // stream we are slicing is actually well framed.
@@ -555,18 +562,65 @@ public final class Probe {
         }
 
         /** An unrecognised report id: count it, and dump a few raw copies so it can be named. */
+        /* ---- vibration, so the haptic test does not depend on the user's palm ----
+         * An idling LRA shows up as wideband accelerometer noise around the gravity
+         * vector, so the metric has to be the *variance* per axis (one-pass E[x^2]-E[x]^2),
+         * not the RMS around zero -- otherwise the ~1 g of gravity swamps the effect.
+         */
+        private long vibN;
+        private double accelSumSq, gyroSumSq;
+        private double sumX, sumY, sumZ;
+        private double sumXX, sumYY, sumZZ;
+
+        void trackVibration(Frame f) {
+            if (!f.hasImu) return;
+            double a = Triton.accelG(f.accelX), b = Triton.accelG(f.accelY), c = Triton.accelG(f.accelZ);
+            sumX += a; sumY += b; sumZ += c;
+            sumXX += a * a; sumYY += b * b; sumZZ += c * c;
+            gyroSumSq += sq(Triton.gyroDps(f.gyroX)) + sq(Triton.gyroDps(f.gyroY))
+                       + sq(Triton.gyroDps(f.gyroZ));
+            vibN++;
+        }
+
+        private static double sq(double v) { return v * v; }
+
+        private static double variance(double sum, double sumSq, long n) {
+            if (n <= 0) return 0;
+            double mean = sum / n;
+            return Math.max(0.0, sumSq / n - mean * mean);
+        }
+
+        void resetVibration() {
+            vibN = 0; accelSumSq = gyroSumSq = 0;
+            sumX = sumY = sumZ = sumXX = sumYY = sumZZ = 0;
+        }
+
+        /** @return {accel jitter rms in g, gyro rms in dps} since the last reset. */
+        double[] vibrationRms() {
+            if (vibN == 0) return new double[] { 0, 0 };
+            accelSumSq = variance(sumX, sumXX, vibN) + variance(sumY, sumYY, vibN)
+                       + variance(sumZ, sumZZ, vibN);
+            return new double[] {
+                Math.sqrt(accelSumSq / 3.0),
+                Math.sqrt(gyroSumSq / vibN)
+            };
+        }
+
         void mystery(int id, byte[] buf, int n) {
             mystery.merge(id, 1, Integer::sum);
-            if (mysteryPrinted < 5) {
-                mysteryPrinted++;
+            Integer printed = mysteryPrinted.get(id);
+            int seen = printed == null ? 0 : printed;
+            if (seen < 3) {                       // per id: 0x7B must not crowd out 0x44
+                mysteryPrinted.put(id, seen + 1);
                 System.out.println("  UNKNOWN REPORT id=0x" + Integer.toHexString(id) + " len=" + n
                         + " " + Triton.firstBytes(buf, n, Math.min(n, 24)));
             }
         }
 
-        void report(int seconds) {
+        void report(long elapsedMs) {
             System.out.println("---------------- E2 result ----------------");
-            System.out.printf("frames           : %d in %ds (~%.1f Hz)%n", total, seconds, total / (double) seconds);
+            System.out.printf("frames           : %d in %.2fs (~%.1f Hz)%n", total,
+                    elapsedMs / 1000.0, total * 1000.0 / Math.max(1, elapsedMs));
             System.out.printf("  state (0x42/45): %d  [%s]%n", stateFrames,
                     stateFrames > 0 ? "LIZARD MODE IS OFF -- raw state reports flowing" : "NONE -- still in lizard mode or device silent");
             System.out.printf("  battery/wireless: %d/%d  unknown: %d  too-short: %d%n",
