@@ -108,3 +108,24 @@
 | E1 / E3 / E4 / E5 | **未开始** |
 | **E2** | **第一轮已跑（2026-09-13，Windows + Puck + JDK 25 + Panama FFM）——结论：硬件可行已证**：lizard-off + 3s 心跳成立、≈265Hz、触控板坐标/压力、IMU、握持传感、电池报告全部可读。待查：54B Full MTU、len=108 合并帧、`seq=123` 异常帧家族、`0x7B` 未知报告、触觉是否真震。详见 `docs/findings-E2.md` |
 | 探针已修 | ① `--transport=hid4java` 的 classpath bug（`-jar` 忽略 classpath）② 拆帧与 `seq` 成帧统计③ 54B Full MTU 的四元数解析 + selftest 断言（现 34 项） |
+
+---
+
+## D11 补（2026-09-13，starter.zip 实物核验后落定，详见 `docs/TOOLCHAIN.md`）
+
+原先"D11：两套工具链并存"是**推断**，现在有了逐字节核对过的事实，且其中两条会直接改变写法：
+
+1. **不写 `build.gradle`**。官方模板当前是 3 行 shim（`id("com.gtnewhorizons.gtnhconvention")`），
+   配置全在 `gradle.properties` + `dependencies.gradle` + `repositories.gradle`。已把官方构建文件
+   原样拷入本仓库，**示例 mod 源码故意不拷**。
+2. **`jabel` ⇒ 编译 toolchain 是 JDK 17 ⇒ `java.lang.foreign` 不在主 source set 的编译类路径上**。
+   这把 D5 从"我们选择不用 MR-JAR"变成"**在主 jar 里根本编译不出 FFM 代码**"——
+   Panama 实现必须由独立 toolchain 编成 `backend-panama.jar` 再嵌套装载。E4 因此是**必做项**，不是优化项。
+3. 首次构建**硬阻断**：`GitVersionModule` 要求仓库至少 1 个 git tag（本仓库当前为 0）。
+   方案 A `git tag v0.0.1` / B `VERSION=...` / C `gtnh.modules.gitVersion=false` —— A 需用户确认。
+4. `usesMixins` 必须与**第一个 mixin 类同 commit** 落地（`mixinsPackage` 指向不存在的包会直接构建失败）。
+
+插件/版本事实（含互相矛盾处）：Gradle wrapper 9.3.1（daemon JDK 25）、RFG 插件 id 是
+`com.gtnewhorizons.retrofuturagradle`（**不是** `retrofuturabuild`）、模板经 GTNHGradle 2.0.20
+解析到 RFG **2.0.2**（RFG 自身最新 2.0.4）、**RFG 2.x 源码要求 Gradle ≥ 9.2**（其 README 的
+"7.6–8.8"是 1.x 时代陈旧描述）。UniMixins 由 `usesMixins=true` 自动接入 `0.3.1:dev`。

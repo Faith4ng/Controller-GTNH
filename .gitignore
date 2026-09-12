@@ -1,4 +1,10 @@
 # Gradle / Forge
+.gradle
+*.ipr
+*.iws
+/.idea/
+/.vscode/
+.factorypath
 .gradle/
 build/
 out/
