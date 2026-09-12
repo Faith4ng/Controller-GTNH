@@ -141,10 +141,11 @@ public final class LinuxHidTransport implements Transport {
 
     @Override public void close() {
         if (fd >= 0) {
-            try { close.invokeExact(fd); } catch (Throwable ignored) {}
+            try { call(close, fd); } catch (Throwable ignored) {}
             fd = -1;
         }
-        arena.close();
+        // The shared arena stays open: E2's picker re-opens the same transport, and the
+        // downcall handles reference symbols resolved against it. It dies with the process.
     }
 
     @Override public int sendFeatureReport(byte[] buf) throws Exception {

@@ -40,6 +40,8 @@ public final class Probe {
         rawLimit = Integer.parseInt(opt(list, "--raw-limit", String.valueOf(rawLimit)));
         String printMode = opt(list, "--print", "events");
         String rumble = opt(list, "--rumble", null);
+        int probeBudgetMs = Integer.parseInt(opt(list, "--probe-ms", "700"));
+        final Stats stats = new Stats();
 
         Transport t = newTransport(transportName);
         System.out.println("transport   = " + t.name());
@@ -59,9 +61,35 @@ public final class Probe {
         for (Transport.Device d : devices) System.out.println("  " + d);
         if (list.contains("--list")) { t.close(); return; }
 
-        Transport.Device chosen = devices.get(0);
-        for (Transport.Device d : devices) {
-            if (d.productId == Triton.PID_WIRED || d.productId == Triton.PID_PUCK) chosen = d;
+        Transport.Device chosen = null;
+        String forcePath = opt(list, "--path", null);
+        if (forcePath != null) {
+            for (Transport.Device d : devices) {
+                if (d.path.toLowerCase().contains(forcePath.toLowerCase())) chosen = d;
+            }
+            if (chosen == null) {
+                System.out.println("no device path contains --path=" + forcePath);
+                t.close();
+                System.exit(2);
+            }
+            System.out.println("forcing path (no streaming probe): " + chosen);
+        } else if (devices.size() == 1) {
+            chosen = devices.get(0);
+        } else {
+            // In lizard mode a 28DE device exposes several HID collections (boot mouse,
+            // boot keyboard, vendor). They share VID/PID, so the only reliable way to find
+            // the one carrying report 0x42 is to try each and see which actually streams.
+            System.out.println(devices.size() + " collections share 28DE:* -- probing each for "
+                    + probeBudgetMs + "ms");
+            chosen = pickStreamingDevice(t, devices, probeBudgetMs);
+            if (chosen == null) {
+                System.out.println("NONE of the collections produced a 0x42 state report.");
+                System.out.println("That means either lizard mode is still on, or Steam owns the");
+                System.out.println("device (E1), or the vendor collection needs a feature report");
+                System.out.println("we are not sending. Re-run with --raw and send the whole log.");
+                t.close();
+                System.exit(4);
+            }
         }
         System.out.println("opening     = " + chosen);
         t.open(chosen);
@@ -80,7 +108,6 @@ public final class Probe {
         final Transport tf = t;
         final boolean vRaw = verboseRaw;
         final String pMode = printMode;
-        final Stats stats = new Stats();
         final byte[] buf = new byte[128];
 
         Thread reader = new Thread(new Runnable() {
@@ -223,6 +250,72 @@ public final class Probe {
             if (a.startsWith(key + "=")) return a.substring(key.length() + 1);
         }
         return def;
+    }
+
+    /**
+     * Open each candidate collection, send lizard-off, and count how many 0x42/0x45/0x47
+     * state reports arrive within the budget. Returns the winner, or null if none streamed.
+     *
+     * <p>Reads are blocking on both transports, so each candidate gets its own daemon
+     * thread that we abandon after the budget. On a probe that is acceptable (a handful of
+     * leaked threads); the mod will need overlapped I/O or a cancelable read instead.
+     */
+    private static Transport.Device pickStreamingDevice(final Transport t,
+            List<Transport.Device> candidates, int budgetMs) {
+        Transport.Device best = null;
+        long bestFrames = 0;
+        for (final Transport.Device dev : candidates) {
+            long frames;
+            try {
+                t.open(dev);
+            } catch (Exception e) {
+                System.out.println("  skip (cannot open): " + dev.path + " -- " + e.getMessage());
+                continue;
+            }
+            try {
+                t.sendFeatureReport(Triton.disableLizardMode());
+            } catch (Exception e) {
+                System.out.println("  skip (feature report rejected): " + dev.path
+                        + " -- " + e.getMessage());
+                try { t.close(); } catch (Throwable ignored) {}
+                continue;
+            }
+            final long[] counter = new long[1];
+            final byte[] buf = new byte[128];
+            Thread probe = new Thread(new Runnable() {
+                @Override public void run() {
+                    while (!Thread.currentThread().isInterrupted()) {
+                        int n;
+                        try {
+                            n = t.readReport(buf, 0);
+                        } catch (Exception e) {
+                            return;
+                        }
+                        if (n <= 0) continue;
+                        int id = buf[0] & 0xFF;
+                        if (id == Triton.RPT_STATE || id == Triton.RPT_STATE_BLE
+                                || id == Triton.RPT_STATE_TIMESTAMP) counter[0]++;
+                    }
+                }
+            }, "triton-pick");
+            probe.setDaemon(true);
+            probe.start();
+            try {
+                Thread.sleep(budgetMs);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+            probe.interrupt();
+            frames = counter[0];
+            System.out.println("  " + (frames > 0 ? "STREAMS" : "silent ") + " " + frames
+                    + " state frames -- " + dev.path);
+            try { t.close(); } catch (Throwable ignored) {}
+            if (frames > bestFrames) {
+                bestFrames = frames;
+                best = dev;
+            }
+        }
+        return best;
     }
 
     /* ------------------------------------------------------------ selftest */

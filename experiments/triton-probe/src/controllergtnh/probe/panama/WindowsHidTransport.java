@@ -124,6 +124,14 @@ public final class WindowsHidTransport implements Transport {
         return linker.downcallHandle(addr, fd);
     }
 
+    /**
+     * All FFM downcalls go through here on purpose. {@code invokeExact} requires the
+     * call site descriptor to match the handle's type bit-for-bit, so a handle that
+     * returns primitive {@code boolean} blows up with WrongMethodTypeException when
+     * cast to {@code Boolean}, and a JAVA_INT handle used as a statement fails the
+     * same way. invokeWithArguments boxes/unboxes and tolerates a discarded result.
+     * This class of bug bit exactly once, at HidD_GetAttributes, on the first run.
+     */
     private static Object call(MethodHandle h, Object... args) {
         try {
             return h.invokeWithArguments(args);
@@ -184,7 +192,7 @@ public final class WindowsHidTransport implements Transport {
             }
         } finally {
             if (hdi != null && !hdi.equals(MemorySegment.NULL)) {
-                try { SetupDiDestroyDeviceInfoList.invokeExact(hdi); } catch (Throwable ignored) {}
+                try { call(SetupDiDestroyDeviceInfoList, hdi); } catch (Throwable ignored) {}
             }
         }
         return out;
@@ -196,7 +204,7 @@ public final class WindowsHidTransport implements Transport {
         try {
             MemorySegment attrs = arena.allocate(HIDD_ATTRIBUTES);
             attrs.set(ValueLayout.JAVA_INT, 0, (int) HIDD_ATTRIBUTES.byteSize());
-            boolean got = (Boolean) HidD_GetAttributes.invokeExact(h, attrs);
+            boolean got = (Boolean) call(HidD_GetAttributes, h, attrs);
             if (!got) return new Device(0, 0, path, "<no attributes, gle=" + lastError() + ">");
             int vid = attrs.get(ValueLayout.JAVA_SHORT, 4) & 0xFFFF;
             int pid = attrs.get(ValueLayout.JAVA_SHORT, 6) & 0xFFFF;
@@ -234,7 +242,7 @@ public final class WindowsHidTransport implements Transport {
     }
 
     private void closeHandle(MemorySegment h) {
-        try { CloseHandle.invokeExact(h); } catch (Throwable ignored) {}
+        try { call(CloseHandle, h); } catch (Throwable ignored) {}
     }
 
     @Override public void open(Device device) throws Exception {
@@ -243,13 +251,16 @@ public final class WindowsHidTransport implements Transport {
             throw new Exception("CreateFileW failed for " + device.path + " (gle=" + lastError()
                     + "); access denied usually means another process owns the collection)");
         }
-        try { HidD_FlushQueue.invokeExact(handle); } catch (Throwable ignored) {}
+        try { call(HidD_FlushQueue, handle); } catch (Throwable ignored) {}
     }
 
     @Override public void close() {
         if (!handle.equals(MemorySegment.NULL)) closeHandle(handle);
         handle = MemorySegment.NULL;
-        arena.close();
+        // NOTE: the shared arena is deliberately NOT closed here. E2's collection picker
+        // opens and closes the same transport repeatedly, and every downcall MethodHandle
+        // was created against addresses looked up in that arena -- closing it would free
+        // the symbols under our own handles. The arena dies with the process.
     }
 
     @Override public int sendFeatureReport(byte[] buf) throws Exception {
