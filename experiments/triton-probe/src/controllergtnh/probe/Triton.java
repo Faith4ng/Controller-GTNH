@@ -310,4 +310,13 @@ public final class Triton {
     public static float gyroDps(short raw) { return raw / 32768f * 2000f; }
     /** (raw/32768) * 2 g */
     public static float accelG(short raw) { return raw / 32768f * 2f; }
+
+    /**
+     * Fused quaternion component -> unit scale.
+     *
+     * Measured 2026-09-13: at rest the report carries W=0x7FFF, X=Y=Z=0, i.e. the identity
+     * quaternion, so the components are Q15 (1.0 == 32768). The SC1-era "14 bit" scale
+     * floating around the community would print an identity rotation as 2.0 -- wrong by 2x.
+     */
+    public static float quatUnit(short raw) { return raw / 32768f; }
 }

@@ -70,7 +70,14 @@ public final class Hid4JavaTransport implements Transport {
         // hid4java has no timed read; the caller runs us on a daemon thread so a
         // blocking read is acceptable for a probe. (The real mod will need a proper
         // read thread with unplug handling anyway.)
-        int n = device.read(buf, buf.length);
+        HidDevice d = device;
+        if (d == null) return 0;                      // already closed: clean end of stream
+        int n;
+        try {
+            n = d.read(buf, buf.length);
+        } catch (NullPointerException e) {
+            return 0;                                 // raced with close() on the main thread
+        }
         if (n < 0) throw new Exception("hid_read failed: " + n);
         return n;
     }

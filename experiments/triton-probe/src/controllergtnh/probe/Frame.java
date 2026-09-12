@@ -54,7 +54,8 @@ public final class Frame {
                         Triton.accelG(accelX), Triton.accelG(accelY), Triton.accelG(accelZ), imuTimestamp));
                 if (hasQuat) {
                     sb.append(String.format(" quat %.3f,%.3f,%.3f,%.3f",
-                            quatW / 16384f, quatX / 16384f, quatY / 16384f, quatZ / 16384f));
+                            Triton.quatUnit(quatW), Triton.quatUnit(quatX),
+                            Triton.quatUnit(quatY), Triton.quatUnit(quatZ)));
                 }
             }
         } else if ("battery".equals(kind)) {

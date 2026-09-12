@@ -13,6 +13,8 @@ import java.util.List;
  *   --seconds=N               run for N seconds (default 10)
  *   --imu                      enable the IMU (SETTING_IMU_MODE)
  *   --rumble=LEFT[,RIGHT]      send a haptic rumble report (0..65535)
+ *   --rumble-demo              5x2s sequence: silence / low-freq / high-freq / both /
+ *                              silence, so you can tell which motor is which by hand
  *   --print=all|state|events   output verbosity (default events)
  *   --no-lizard-off            do not disable lizard mode (to observe the default)
  *   --raw                      hex dump the first frames (see --raw-limit)
@@ -140,7 +142,7 @@ public final class Probe {
                             b = buf;
                             len = n;
                         }
-                        normalize(b, len, stats);
+                        normalize(b, len, stats, tf.reportIdStrippedByOs());
                         Frame f = Triton.parse(b, len);
                         stats.count(f);
                         if (f == null) continue;
@@ -174,7 +176,10 @@ public final class Probe {
             }
         }
 
-        if (rumble != null) {
+        if (list.contains("--rumble-demo")) {
+            quietFrames = true;
+            rumbleDemo(t);
+        } else if (rumble != null) {
             int comma = rumble.indexOf(',');
             int left = comma < 0 ? Integer.parseInt(rumble) : Integer.parseInt(rumble.substring(0, comma));
             int right = comma < 0 ? left : Integer.parseInt(rumble.substring(comma + 1));
@@ -192,6 +197,31 @@ public final class Probe {
         System.exit(stats.stateFrames > 0 ? 0 : 3);
     }
 
+    private static volatile boolean quietFrames;
+
+    /**
+     * Differential haptic test: which motor is which. Triton's rumble report carries two
+     * independent speeds -- the field SDL calls "left" is the low-frequency motor and
+     * "right" the high-frequency one. Driving them separately is the only way to learn
+     * which physical actuator (grip vs trackpad) each one is, by hand.
+     */
+    private static void rumbleDemo(Transport t) throws Exception {
+        int[][] steps = {{0, 0}, {40000, 0}, {0, 40000}, {40000, 40000}, {0, 0}};
+        String[] label = {"silence (baseline)", "LOW-FREQ only (report field 'left')",
+                "HIGH-FREQ only (report field 'right')", "BOTH", "silence (stop)"};
+        System.out.println("=== rumble demo: 2s per step, say which physical motor buzzes when ===");
+        for (int i = 0; i < steps.length; i++) {
+            System.out.println("  >>> STEP " + (i + 1) + "/" + steps.length + ": " + label[i]
+                    + "  (" + System.currentTimeMillis() + ")");
+            long stop = System.currentTimeMillis() + 2000;
+            while (System.currentTimeMillis() < stop) {
+                t.sendOutputReport(Triton.rumble(steps[i][0], steps[i][1]));
+                Thread.sleep(40);
+            }
+        }
+        System.out.println("=== demo done ===");
+    }
+
     private static int tf2Send(Transport t, byte[] report) {
         try {
             return t.sendFeatureReport(report);
@@ -202,6 +232,7 @@ public final class Probe {
     }
 
     private static boolean shouldPrint(Frame f, String mode, Stats s) {
+        if (quietFrames) return false;
         if ("all".equals(mode)) return true;
         boolean state = "state".equals(f.kind) || "state(ts)".equals(f.kind);
         if ("state".equals(mode)) return state && s.stateChanged(f);
@@ -213,9 +244,16 @@ public final class Probe {
     /**
      * If the OS stripped the report id (Windows does this when the top-level
      * collection has exactly one input report id), shift right and re-insert the id
-     * we last saw. Records that it happened so E2 can settle the question.
+     * we last saw.
+     *
+     * Measured 2026-09-13 (Windows + Puck): ids ARE present on Windows for this device
+     * (5271 of 5316 frames) and the restored path was responsible for every bogus
+     * "seq=123" frame -- the jump/stripped ratio was exactly 2:1, and a real state frame
+     * never fails seq monotonicity. So when the OS is known *not* to strip (Windows),
+     * an unrecognised first byte is now reported as an unknown report instead of being
+     * re-tagged with the previous id.
      */
-    private static void normalize(byte[] buf, int n, Stats stats) {
+    private static void normalize(byte[] buf, int n, Stats stats, boolean strippedByOs) {
         int first = buf[0] & 0xFF;
         if (isKnownId(first)) {
             stats.idPresent++;
@@ -226,6 +264,12 @@ public final class Probe {
         // self-describing and we just saw an unexpected leading byte.
         if (n > 1 && isKnownId(buf[1] & 0xFF)) {
             stats.idStrayLeading++;
+            return;
+        }
+        if (!strippedByOs) {
+            // A genuinely unknown report id on a link that carries ids: count it and
+            // dump a few raw copies so we can name it, but never parse it as a frame.
+            stats.mystery(first, buf, n);
             return;
         }
         if (stats.lastId != 0 && n + 1 <= buf.length) {
@@ -422,6 +466,8 @@ public final class Probe {
         fails += check("full mtu hasImu", fq.hasImu, true);
         fails += check("full mtu hasQuat", fq.hasQuat, true);
         fails += check("quatW offset", fq.quatW, 16384);
+        // Hardware says the identity quaternion is carried as W=0x7FFF -> Q15 unit scale.
+        fails += checkNear("quat identity scale", Triton.quatUnit((short) 0x7FFF), 1.0f, 0.001f);
         fails += check("quatZ offset", fq.quatZ, 3);
 
         // 6. short report must not throw
@@ -468,6 +514,8 @@ public final class Probe {
         int lastId;
         int lizardRefreshes;
         long coalesced;
+        final java.util.Map<Integer, Integer> mystery = new java.util.TreeMap<Integer, Integer>();
+        int mysteryPrinted;
         final java.util.Map<Integer, Integer> lenHist = new java.util.TreeMap<Integer, Integer>();
         // seq is a u8 counter on state reports: tracking it tells us whether the byte
         // stream we are slicing is actually well framed.
@@ -506,6 +554,16 @@ public final class Probe {
             else unknownFrames++;
         }
 
+        /** An unrecognised report id: count it, and dump a few raw copies so it can be named. */
+        void mystery(int id, byte[] buf, int n) {
+            mystery.merge(id, 1, Integer::sum);
+            if (mysteryPrinted < 5) {
+                mysteryPrinted++;
+                System.out.println("  UNKNOWN REPORT id=0x" + Integer.toHexString(id) + " len=" + n
+                        + " " + Triton.firstBytes(buf, n, Math.min(n, 24)));
+            }
+        }
+
         void report(int seconds) {
             System.out.println("---------------- E2 result ----------------");
             System.out.printf("frames           : %d in %ds (~%.1f Hz)%n", total, seconds, total / (double) seconds);
@@ -514,6 +572,7 @@ public final class Probe {
             System.out.printf("  battery/wireless: %d/%d  unknown: %d  too-short: %d%n",
                     batteryFrames, wirelessFrames, unknownFrames, tooShort);
             System.out.printf("read lengths     : %s  coalesced-splits=%d%n", lenHist, coalesced);
+            System.out.printf("unknown reports  : %s  (skipped, never parsed as frames)%n", mystery);
             System.out.printf("seq framing      : +1=%d dup=%d jump=%d  (jump>0 means the byte stream is NOT cleanly framed)%n",
                     seqInOrder, seqDup, seqJump);
             System.out.printf("report-id bytes  : present-in-stream=%d stripped-by-OS=%d stray-leading=%d unknown=%d%n",

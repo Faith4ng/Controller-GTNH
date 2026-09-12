@@ -1,18 +1,24 @@
 # Go/No-Go 实验（E1–E5）
 
-这五条决定架构里的未定分支。**设备已在手**（Steam Controller 2026 ×1、Xbox 手柄 ×1），但
-**当前未插入**（2026-09-13 实测：Windows 侧 `VID_28DE` 枚举计数 = 0，Xbox 手柄也不在）。
-**开工顺序：E2 → E1 → E3 → E4/E5**（E2 风险最低且不被 E1 阻塞；Deck 场景在 E1 出结果前是 Non-Goal N8）。
+这五条决定架构里的未定分支。**当前状态（2026-09-13 晚，两轮实机已跑）**：
 
-### E2 进度（软件部分已完成，硬件部分待插）
+| | 结论 | 证据 |
+|---|---|---|
+| **E2** | **PASS**（Windows 11 + Puck + JDK 25，Panama 与 hid4java 两条链路均通） | `docs/findings-E2.md` |
+| **E1** | **初步 PASS**：Steam 运行时仍能收到 5311 帧 `0x42`@265.8Hz。待“Steam Input 真正接管”的加强版 | `09-E1-steam-open.txt` |
+| **E3** | 未开始（需 LWJGL2/JInput 枚举探针） |
+| **E4 / E5** | 未开始（需真实 Forge 工程） |
+| E2 遗留 | `0x7B` 未知报告未命名；四元数量纲未确认；触觉未分通道；有线 `1302` 未对照 |
 
-`experiments/triton-probe/` 已写完并可用：
-- `./build.sh run` → **`--selftest` 29 项全通过**（协议常量与字段偏移已对齐 SDL3 上游）
-- `./build.sh list` → Linux Panama(FFM) 传输层已实际执行（libc 符号绑定 + `/sys` 枚举跑通）
-- 缺的只有一件事：**插上手柄，在 Windows 上跑 `./build.sh probe --seconds=20 --raw`**
+**开工顺序**：E1 加强版 + 触觉/未知报告分拆（同一轮跑完）→ E3 → E4/E5 → T1 MVP。
 
-自测已修正一条语义：扳机原始值 **0 = 完全松开**（非居中），由 SDL 的 `raw*2-32768` 映射
-反推，仍需硬件确认。
+### 探针当前能力（`experiments/triton-probe/`）
+
+- `./build.sh run` → **`--selftest` 34 项全过**（含 54B Full MTU 的四元数偏移回归）
+- `--list` / `--probe-ms` / 多集合**试探选流**（哪个集合能出 `0x42` 就选它）
+- 新统计：`read lengths` 直方图、`coalesced-splits`、`seq framing`（`+1/dup/jump`）、`unknown reports`
+- `--rumble-demo`：5×2s 序列分辨低频/高频对应哪个物理马达
+- 扳机语义 **0 = 完全松开** 已硬件确认（不再是推断）
 
 ---
 
@@ -20,7 +26,7 @@
 
 **问题**：Steam 客户端接管 SC26 时，第三方进程还能否从 `hidraw` / Windows HID 拿到 vendor report 0x42？
 **为什么重要**：若不能，则"触控板原始坐标 / IMU / 触觉 / Grip Sense"这套差异化能力与"Steam Deck 游戏模式 + Steam 浮层"互斥，目标场景（GTNH 玩家在 Deck 上玩）直接堵死 → 项目必须降级为"标准 gamepad mod + 可选无 Steam 增强"。
-**判据**：
+**判据**（→ E1 第一轮已跑，结果见 `findings-E2.md` §六：**初步 PASS**）：
 - PASS：Steam 运行中仍持续收到 0x42（帧率与非 Steam 时同量级），且 Steam Input 的键鼠注入不因此消失。
 - PARTIAL：能收到但内容/形态被 Steam 改变（例如只有 lizard 报告）→ 记录实测形态。
 - FAIL：打不开设备 / 无数据。

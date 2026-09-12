@@ -48,4 +48,15 @@ public interface Transport {
      * @return total bytes including the id byte, or 0 on timeout, or < 0 on error
      */
     int readReport(byte[] buf, int timeoutMs) throws Exception;
+
+    /**
+     * Does this transport's read path deliver reports WITHOUT the leading report-id byte?
+     *
+     * Measured 2026-09-13 (Windows + Puck, both the Panama and the hid4java path): the id
+     * byte is present on ~99% of frames, because this collection exposes several input
+     * report ids, so the default is false. Getting this wrong matters: re-tagging an
+     * unrecognised report with the previous id fabricates a plausible-looking but shifted
+     * frame, which is exactly what produced this run's bogus "seq=123" frames.
+     */
+    default boolean reportIdStrippedByOs() { return false; }
 }
