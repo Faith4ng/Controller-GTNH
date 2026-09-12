@@ -191,3 +191,29 @@
 
 lwjgl3ify 路线上若真跑到 JDK 24+，JEP 472 之后需要 `--enable-native-access=com.sun.jna`
 （Forge 论坛有实例）。v1 不碰，但**装包文档里要留一句**。
+
+## 十八、传输 loader：**隔离 hid4java，共享 JNA**（E7 实测推翻了我原来的设想）
+
+我原以为"私有 child-first loader 让我们带自己的 JNA"。E7 的 **B1** 把它打掉了：pack 的 JNA
+一旦先初始化，我们那份**在 `Native.<clinit>` 就抛 `Error`**，类加载器隔离完全无效。
+能用的形状是 **B2**：
+
+| 包 | 委托方向 | 为什么 |
+|---|---|---|
+| `com.controllergtnh.*`（api 契约） | **parent-first（永远）** | 跨 loader 的 `instanceof`/字段读要求同一 Class 身份 |
+| `com.sun.jna.*` | **parent-first（若环境有），否则用自己的** | JNA 全进程只能有一份生效；改名会死（JNI 符号 + `FindClass` + 资源路径三重字面量） |
+| `org.hid4java.*` | **child-first** | 它只是 JNA 接口 + 纯 Java，B2 已证可跑在 parent 的 JNA 上 |
+
+配套硬要求：
+- 用 parent 那份之前先校验 `Version.VERSION >= 5.8.0`（hid4java 0.8.0 的 POM 下限），
+  **我们自己报错**，别放它去 `Native.<clinit>` 抛用户读不懂的 Error
+- 仍须随包带一份 JNA：干净的原版 Forge 1.7.10 没有 JNA，那时 parent 问不到
+- `minimizeShadowedDependencies=false`（JNA 靠字面量找自己的类，minimize 会削掉）
+- 验收命令：`unzip -l <jar> | grep -c "shadow/com/sun/jna"` 必须为 **0**
+
+固化在 `com.controllergtnh.transport.TransportPolicy`（+6 项测试），不是口头约定。
+
+### 这条反过来给"Panama 为主"加了一分
+Panama 后端（JDK 22+）一行 JNA 都不碰。D1/N7 那个"主路径 Panama、兜底 hid4java"的选择
+原本理由是"零原生二进制"，现在多了一条**有对照数据**的理由：兜底路径要背整张 B1/B2 委托表，
+主路径不需要。

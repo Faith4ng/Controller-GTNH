@@ -139,7 +139,17 @@ GTNH 实例做对照。
 主源否证**：默认 auto-relocation 会连传递依赖的 JNA 一起改名，而 JNA 改了名就死。详见
 `docs/DECISIONS.md` 十七与 `docs/TOOLCHAIN.md` 九。E4 现在是发布件的正解，不再是可选优化。
 
-## E7（新增，阻塞"嵌套 loader 解决 JNA 冲突"这句话）：两份 JNA 同进程
+## E7 —— **CLOSED，结论比预期拧**：见 `docs/findings-JNA.md`
+
+Linux / JDK 25 / hid4java 0.8.0 / JNA 5.13.0 vs 5.16.0，三场景实测：
+**A** 无 parent JNA 时两个 child loader 各绑各的 `jnidispatch`（`6.1.6` 与 `7.0.2` 同时可用）；
+**B1** parent 那份先初始化 → 我们的 child-first JNA 死在 `Native.<clinit>`
+（`incompatible JNA native library / Expected 7.0.3 Found 6.1.6`）；
+**B2** 把 `com.sun.jna.` 改 parent-first 委托 → hid4java 跑在 pack 的 JNA 上**全通**。
+∴ **隔离 hid4java、共享 JNA**。已由 `TransportPolicy` + 6 项测试固化。
+未决：Windows 侧未复跑（`System.load` 的符号解析与 Linux 不同）；子 loader 的回收未验。
+
+### 原始判据（留档）
 
 判据（最小可执行）：
 1. 两个 child-first `URLClassLoader`，各带一份**不同版本**的 JNA + 一份 hid4java

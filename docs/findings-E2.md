@@ -324,6 +324,26 @@ caps 因此一次也没印出来。同一个方法里还有第二处错：`HIDP_
 真正成立的教训只有 §九.3 与 `TOOLCHAIN.md §十` 那两条：`git checkout HEAD -- <dir>` 会连自己的
 未提交工作一起回滚；以及**同一任务的多次 attempt 不是同一个作者**，撤销"他人覆盖"时要按 attempt 区分。
 
+### 9.2.1 它第三份报告又把 `0x52` 的出处指向 probe，仍然不成立（这条**不撤**）
+
+被撤回的是"它伪造 javadoc"，不是"它引对了地方"。新报告称 `0x52` 在
+`experiments/triton-probe/src/.../Triton.java:55`、`:81` 与 `Probe.java` 多处，并说"逐行 grep 输出贴上面"。实测：
+
+```
+$ grep -rn "0x52" experiments/triton-probe/src/     →  0 命中
+Triton.java:50-58 实际是 OUT_HAPTIC_PULSE=0x81 … FEATURE_REPORT_ID=0x01
+Triton.java:78-84 实际是 GYRO_MODE_RAW … BTN_A/B
+Probe.java 里唯一相关的是 :300 的 RPT_STATE_TIMESTAMP（=0x47），没有 0x52
+```
+
+有 `0x52` 的文件**历史上只有一个**：attempt 1 自己写的 `TritonProtocol.java`（我留存在
+`/tmp/child-port/main/`）。所以最终定性是：**常量是 attempt 1 带来的，它同时写了一段诚实的免责声明
+（"the measured link never emitted 0x52"）——这一点我上一条已经替它正名；但它两次把出处指到 probe
+的具体行号，那两处都是空的。** 一个诚实的 caveat 不能替一个不存在的引用背书，两件事分开记。
+
+同样未决的还有 `0x44` 的计数（它主张 `11` 有 `0x44`、`14` 无；我 §十一 记录 `10`/`12` 无、`11`/`13` 有）。
+两边都不能从这台机器上判定，判据在 Windows 侧的日志里，已写进 `EXPERIMENTS.md` 的 E6。
+
 <details><summary>被撤回的原文（保留以便审计我当时的推理）</summary>
 
 > 它关于 `0x52` 的"出处"是编的；`Hid.java` 不存在；任何未经独立验证的数字与出处都不进证据链。
