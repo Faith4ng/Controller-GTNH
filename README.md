@@ -67,13 +67,19 @@ Minecraft **1.7.10 / Forge** 的游戏手柄支持 mod，首发目标设备为 *
 
 MIT（见 `LICENSE`）。
 
-## 开发者环境（尚未验证）
+## 开发者环境
 
-- JDK 8 + Gradle **4.4.1**（ForgeGradle 1.2 的上限）
-- Forge `10.13.4.1614`（1.7.10，下载页仍在线）
-- ForgeGradle：上游 `1.2-SNAPSHOT` 已坏，用 GTNH fork `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack）
-- Mixin：经 **UniMixins**（Mixin 0.8.5+，支持 1.7.10~1.12.2）
+两套工具链并存（D11），共用同一份 `src/main/java`：
+
+| 侧 | 工程 | 工具链 |
+|---|---|---|
+| **现代化（首选）** | `GTNewHorizons/ExampleMod1.7.10` 的 **starter.zip**（⚠️ `GTNHModTemplate` 不存在；也不要 clone ExampleMod 仓库本身） | Gradle 9.3.1 + **JDK 25** + RetroFuturaGradle/GTNHGradle，`enableModernJavaSyntax=jabel` → Java 8 字节码 |
+| vanilla | 手写 FG 工程 | JDK 8 + Gradle **4.4.1** + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack） |
+
+- Forge `10.13.4.1614`（1.7.10，下载页仍在线）；Mixin 经 **UniMixins**
 - 1.7.10 自带依赖（已核实）：`org.lwjgl.lwjgl:lwjgl:2.9.1`、`net.java.jinput:jinput:2.0.5`（含三平台 natives）
+- ⚠️ **FFM 代码不能带编译期 `java.lang.foreign` 引用**（Jabel/Downgrader 不供新 API），而 **MR-JAR 在 1.7.10 的 LaunchClassLoader 下不生效** → backend 以嵌套 jar + 私有 loader 携带，见 `docs/ARCHITECTURE.md` §4.2
+- 已验证的当前可用产物：`experiments/triton-probe/`（E2 探针，纯 javac 构建，**`--selftest` 29 项全通过**）
 
 ## 硬件
 
@@ -81,7 +87,10 @@ MIT（见 `LICENSE`）。
 
 ## 起步顺序
 
-1. `docs/EXPERIMENTS.md` 的 **E2**（Java 侧驱动 Triton，风险最低、收益最高，且不被 E1 阻塞）
-2. **E1**（Steam 独占性 → 决定 N8 能否升格为 goals）
+1. **E2 硬件部分**（唯一卡点：手柄未插入）——插上手柄、关 Steam，在 Windows 上跑
+   `java --enable-native-access=ALL-UNNAMED -jar triton-probe.jar --seconds=20 --raw`
+2. **E1**（Steam 独占性 → 决定 N8 能否升格回 goals）
 3. **E3**（jInput 可见性 → 决定 JInputBackend 去留）
-4. **E4**（MR-JAR 语义 → 决定交付形态）
+4. **E5 → E4**（先定工具链数量，再定 backend 携带方式）
+
+进度与已完成部分见 `docs/EXPERIMENTS.md` 开头的“E2 进度”段与 `docs/DECISIONS.md` 末尾的“实现进度”表。

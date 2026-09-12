@@ -24,15 +24,44 @@
 ### D3 版本范围 = 仅 MC 1.7.10 / Forge
 - 否：加 1.8.9（有 LambdaControls 谱系）、加 1.12.2（**正是 Controllable 起点**）——那些版本不空洞，且跨版本会验证成本 ×3，而最难的设备层**一行都不用重抄**。
 
-### D5 运行时基线 = (C) 双基线
+### D5 运行时基线 = (C) 双基线（**2026-09-13 修正：MR-JAR 被推翻**）
 - 支持矩阵：**vanilla 1.7.10 + Forge + JDK 8**（走 hid4java backend）∥ **现代化 1.7.10（GTNH / lwjgl3ify，JDK 17→25）**（走 Panama FFM backend，主路径）。
-- **交付形态优先 Multi-Release JAR**（`META-INF/versions/22/` + 根目录 `--release 8` 基类，运行时反射选择）；退路才是两个独立下载。
-- 选 Panama 的**真正收益**：零第三方库、零原生二进制分发 → **消灭 R6（JNA 与 GTNH 包内其他 JNA 用户冲突）** 与 32/64 位打包问题。
+
+> **修正**：下面原本写的"交付形态优先 Multi-Release JAR"**不成立**。证据：① lwjgl3ify
+> README 明确它的 mixin 让 UniMixins 的 JarDiscoverer **忽略 `META-INF/versions/*`**
+> （"not Java 9-aware"）；② RetroFuturaBootstrap 的 `LaunchClassLoader` 直接按
+> `jar!/path` 取类，不做版本选择；③ GTNH 整合包 issue #10447 有读
+> `META-INF/versions/11/...` 报错的先例。且 Jabel 不提供新 JDK 的 API，JVM Downgrader
+> 的 stub 是精选子集——两者都**不会**让你编译期引用 `java.lang.foreign`。
+
+- **新的交付形态（取代 MR-JAR）**：一个 jar，根目录全部是 **Java 8 字节码**；FFM 实现以
+  **嵌套 jar + 私有类加载器**携带：启动时判 `java.specification.version >= 22`，把内层
+  `backend-panama.jar` 解到临时目录并用 `URLClassLoader` 加载。
+  - 优点：不受 LaunchClassLoader 的 versions 盲区影响；Java 8 环境根本不去碰 FFM 类。
+  - 代价：内层类不能引用外层类型（只能过 `Transport` 接口 + 反射构造），需验证 mod
+    类加载器能看见从私有 loader 返回的对象（**E4 已重写为此**）。
+  - **退路：纯反射驱动 FFM**（`Class.forName("java.lang.foreign.Linker")` 等）——GTNH 调研
+    推荐的形态。代码能写，但 `MemoryLayout` 组合写起来很丑，所以不作第一选择。
+- 选 Panama 的**真正收益**（保留）：零第三方库、零原生二进制分发 → **消灭 R6（JNA 与 GTNH 包内其他 JNA 用户冲突）** 与 32/64 位打包问题。
   - Windows：FFM → `setupapi.dll` + `hid.dll`(`HidD_GetFeature/SetFeature`) + `kernel32`(CreateFile/ReadFile)
   - Linux：FFM → `libc` + `/dev/hidraw*` + `HIDIOCSFEATURE` ioctl
   - 参考实现：purejavahidapi 的 Windows 后端是同一套调用的 JNA 版本
 - 否：只留 Panama（会砍掉 vanilla 用户，与 D1 的发布意图冲突）、只留 hid4java（保留 R6）。
-- 待验：E4（MR-JAR 在两套 mod 类加载器下是否被正确透传）。
+
+### D11 构建工具链 = 两条并存，**现代化侧先做**（新增 2026-09-13）
+- 现代化侧：**`GTNewHorizons/ExampleMod1.7.10` 的 starter.zip**（⚠️ `GTNHModTemplate`
+  这个仓库**不存在**，社区口传的"模板库"就是它）→ Gradle **9.3.1** + **JDK 25** +
+  RetroFuturaGradle / GTNHGradle（**不用 ForgeGradle 1.2**），开
+  `enableModernJavaSyntax=jabel` 以 Java 17 语法产出 **Java 8 字节码**。
+- vanilla 侧：JDK 8 + Gradle 4.4.1 + `com.github.GTNewHorizons:ForgeGradle:1.2.11`。
+- 起步（现代化侧，由用户执行，不属长构建但首次确实耗时）：解压 starter.zip → 改
+  `gradle.properties`（modName/modId/modGroup）+ `LICENSE-template`→`LICENSE` +
+  `src/main/java/com/myname/mymodid/` 包名与 Tags → `git init` + 首 commit（版本号取
+  git tag）→ `./gradlew build` → `./gradlew runClient25`。
+- 约：首次构建**必须联网**（Gradle 9.3.1 / MCP / MC jar / Forge / mappings / JDK25 toolchain），
+  `--offline` 首次必然失败。
+- **待验（E5）**：starter/RFG 产出的 jar 能否在 vanilla Forge 1.7.10 + Java 8 上加载。
+  能 → 只留一套工具链（大简化）；不能 → 真的维护两个工程。
 
 ### D7 MVP 验收 = (甲) 两层
 - **逻辑层全自动**：`FakeBackend` 注入脚本化 `ControllerState` 序列 + JUnit，**不启动 MC**。断言至少含：死区内输出严格 0；模拟量→`MovementInput.moveForward/moveStrafe` 是连续 float 而非 ±1/0；虚拟光标坐标→`slotUnderMouse` 正确；设备拔出→`KeyBinding.unPressAllKeys()` 被调用且无卡键。
@@ -65,4 +94,15 @@
 | B2 | ConflictGuard 是"必要功能"还是"永不触发" ← **E1** |
 | B3 | 触控板原始坐标 / IMU / 触觉这套差异化能力是否可用 ← **E1 + E2** |
 | B4 | T4（Steamworks glyph）是否立项 ← 附带确认项（非 Steam appid 初始化） |
-| B5 | MR-JAR 交付形态能否成立（否则退回双产物） ← **E4** |
+| B5 | ~~MR-JAR 交付形态~~ **已被证据推翻**，改为：嵌套 jar + 私有 loader 能否成立 ← **E4（已重写）** |
+| B6 | 是否可以只留一套构建工具链 ← **E5**（starter/RFG 产物在 vanilla Forge + Java 8 上能否加载） |
+
+## 实现进度（逐日更新）
+
+| 项 | 状态 |
+|---|---|
+| `experiments/triton-probe` 协议层（`Triton.java`） | **`--selftest` 29 项全通过**；常量逐项从 SDL3 上游 2026-09-13 抢出（`ID_SET_SETTINGS_VALUES=0x87`、`SETTING_LIZARD_MODE=9`、`SETTING_IMU_MODE=48`、`GYRO_MODE_RAW=0x18`、feature id 0x01/64B、rumble id 0x80/10B、`0x42` payload 45B） |
+| Linux Panama 传输层 | 已编译 + 已执行（libc 符号绑定与 `/sys` 枚举跑通），**但没有设备** |
+| Windows Panama 传输层 | 已编译，**从未执行**；x64-only，最可能的坑是 `SP_DEVICE_INTERFACE_DATA.cbSize=32` / detail `cbSize=8` |
+| hid4java 传输层 | 已编译，未跑硬件 |
+| E1 / E2 / E3 / E4 / E5 | **未开始**（手柄现在未插入：Windows 侧 `VID_28DE` 枚举计数 = 0，Xbox 手柄也不在） |

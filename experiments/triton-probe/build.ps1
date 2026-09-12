@@ -1,0 +1,85 @@
+# Build the E2 Triton probe on Windows (mirrors build.sh; WSL cannot see the USB device).
+#
+#   .\build.ps1            build both baselines -> triton-probe.jar
+#   .\build.ps1 run        build + --selftest (no hardware)
+#   .\build.ps1 list       build + list 28DE devices
+#   .\build.ps1 probe -Seconds 20 -Raw
+param(
+    [ValidateSet('build','run','list','probe')] [string]$Cmd = 'build',
+    [int]$Seconds = 20,
+    [switch]$Raw,
+    [switch]$Imu,
+    [string]$Transport = 'panama'
+)
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+$lib = 'lib'
+$out8 = 'out\java8'
+$out22 = 'out\java22'
+New-Item -ItemType Directory -Force -Path $lib, $out8, $out22 | Out-Null
+
+function Get-Deps() {
+    $dl = @(
+        @{ f = "$lib\hid4java-0.8.0.jar"; u = 'https://repo1.maven.org/maven2/org/hid4java/hid4java/0.8.0/hid4java-0.8.0.jar' },
+        @{ f = "$lib\jna-5.19.1.jar";     u = 'https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.jar' }
+    )
+    foreach ($d in $dl) {
+        if (-not (Test-Path $d.f)) {
+            "downloading $($d.u)"
+            Invoke-WebRequest -Uri $d.u -OutFile $d.f -TimeoutSec 180
+        }
+    }
+}
+
+Get-Deps
+Remove-Item -Recurse -Force out -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $out8, $out22 | Out-Null
+
+$base = @(
+    'src\controllergtnh\probe\Triton.java',
+    'src\controllergtnh\probe\Frame.java',
+    'src\controllergtnh\probe\Transport.java',
+    'src\controllergtnh\probe\Hid4JavaTransport.java',
+    'src\controllergtnh\probe\Probe.java'
+)
+$panama = @(
+    'src\controllergtnh\probe\panama\WindowsHidTransport.java',
+    'src\controllergtnh\probe\panama\LinuxHidTransport.java'
+)
+
+'== baseline A: --release 8'
+& javac --release 8 -nowarn "-Xlint:-options" -cp "$lib\hid4java-0.8.0.jar;$lib\jna-5.19.1.jar" -d $out8 @base
+if ($LASTEXITCODE -ne 0) { throw "javac (release 8) failed" }
+
+'== baseline B: --release 22'
+& javac --release 22 -nowarn -cp "$out8;$lib\hid4java-0.8.0.jar;$lib\jna-5.19.1.jar" -d $out22 @panama
+if ($LASTEXITCODE -ne 0) { throw "javac (release 22) failed" }
+
+# Stage the 22+ classes so the standalone jar is a real multi-release jar.
+$stage = 'out\stage'
+Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path "$stage\META-INF\versions\22" | Out-Null
+Copy-Item -Recurse -Force "$out22\*" "$stage\META-INF\versions\22\"
+
+@'
+Multi-Release: true
+Main-Class: controllergtnh.probe.Probe
+'@ | Set-Content -Encoding ASCII out\manifest.txt
+
+& jar --create --file triton-probe.jar --manifest out\manifest.txt -C $out8 . -C $stage .
+if ($LASTEXITCODE -ne 0) { throw "jar failed" }
+'== built triton-probe.jar'
+
+switch ($Cmd) {
+    'build' { }
+    'run'   { & java -jar triton-probe.jar --selftest; exit $LASTEXITCODE }
+    'list'  { & java '--enable-native-access=ALL-UNNAMED' -jar triton-probe.jar --list }
+    'probe' {
+        $args = @('--enable-native-access=ALL-UNNAMED', '-jar', 'triton-probe.jar',
+                  "--transport=$Transport", "--seconds=$Seconds")
+        if ($Raw)  { $args += '--raw' }
+        if ($Imu)  { $args += '--imu' }
+        & java @args
+    }
+}

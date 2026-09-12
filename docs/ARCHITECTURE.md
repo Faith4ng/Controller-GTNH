@@ -108,14 +108,41 @@ src/main/java/.../
 
 **硬约束**：`TritonProtocol`、解析、死区/曲线、`ControllerState` 必须与 backend 实现无关（只依赖 `byte[]` 与抽象帧）——这是"双基线只写一份协议代码"的前提，也是 D5 成立的条件。
 
-## 4. 构建（双基线，D5 = C）
+## 4. 构建与交付形态（2026-09-13 修正：双工具链 D11 + MR-JAR 已死）
 
-- **基线 A（vanilla 1.7.10）**：JDK 8 + Gradle 4.4.1 + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack），`--release 8`
-- **基线 B（现代化 1.7.10 / GTNH / lwjgl3ify，JDK 17→25）**：同一份码；Panama 实现放 `META-INF/versions/22/` → **Multi-Release JAR**（Java 8 的 classloader 看不见 `versions/` 自然忽略，22+ 优先取版本化条目）
-- 交付形态：优先**一个 MR-JAR 覆盖两基线**；若 E4 发现 1.7.10 的 mod 类加载器（含 GTNH 那套）不透传 MR-JAR 语义 → 退回双产物
+### 4.1 两套工具链
+
+| 侧 | 工程来源 | 工具链 | 字节码 |
+|---|---|---|---|
+| **现代化（首选）** | `GTNewHorizons/ExampleMod1.7.10` 的 **starter.zip**（⚠️ 不是 clone 仓库；`GTNHModTemplate` 这个仓库**不存在**） | Gradle **9.3.1** + **JDK 25** + RetroFuturaGradle / GTNHGradle（**不用 ForgeGradle 1.2**） | `enableModernJavaSyntax=jabel` → **Java 8** |
+| vanilla | 手写 FG 工程 | JDK 8 + Gradle 4.4.1 + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack） | Java 8 |
+
+两套共用同一份 `src/main/java`。能不能只留现代化那一套，取决于 **E5**。首次构建**必须联网**
+（Gradle / MCP / MC jar / mappings / JDK toolchain），`--offline` 首次必失败。
+
+### 4.2 FFM backend 的携带方式
+
+- ❌ **不用 Multi-Release JAR**：1.7.10 的 `LaunchClassLoader`（含 RetroFuturaBootstrap 重写版）
+  不看 `META-INF/versions/`，lwjgl3ify 还主动让 UniMixins 的 JarDiscoverer 忽略它（证据与
+  先例见 `DECISIONS.md` D5 修正）。
+- ✅ **主选**：主 jar 全 Java 8 字节码，内嵌 `libs/backend-panama.jar`（`--release 22`）；
+  启动时仅当 `java.specification.version >= 22` 才解到临时目录 + `URLClassLoader` 加载 +
+  反射取 `Transport` 实例。内层只能引用外层接口类与 JDK 类型。← 待 **E4** 验证
+- 🔧 **退路**：完全反射驱动 FFM（`Class.forName("java.lang.foreign.Linker")` 等，零编译期
+  引用，GTNH 调研推荐形态）；代价是 `MemoryLayout` 组装的代码可读性很差
+- ⚠️ Jabel / JVM Downgrader **都不能**提供 `java.lang.foreign`：前者只放开语法检查，后者的
+  stub 是精选子集 → FFM 代码无法"编译期直写然后降级"
 - Mixin 经 UniMixins
 - 依赖：**主路径零依赖**（FFM 直接打系统 API，不带任何原生二进制）→ 消灭 R6（JNA 与 GTNH 包内其他 JNA 用户的冲突）与 32/64 位打包问题；仅 Java 8 回退路带 `hid4java:0.8.0`（MIT，单 jar 内含 32/64 位原生库）
 - Xbox 手柄：Windows 上是 XInput-only → 走 FFM 调 `xinput1_4.dll`（或回退基线上的 JNA），**不要依赖 JInput/DirectInput**（待 E3 裁决）
+
+### 4.3 lwjgl3ify 环境的两个坑（影响 JInputBackend）
+
+- lwjgl3ify 用 ASM 把字节码里的 `org/lwjgl/` 引用**重写成 `org/lwjglx/`**（LwjglRedirectTransformer）。
+  想直连真 LWJGL3（`org.lwjgl.glfw.GLFW` 等）必须给类加 `@Lwjgl3Aware` 或 manifest
+  `Lwjgl3ify-Aware: true`，否则引用被默默改写。**用字符串类名反射可以避开这个改写**。
+- 所以 §2.3 的 JInput 合并轴还原逻辑在 lwjgl3ify 下实际跑在 `org.lwjglx.input` 兼容层上，
+  行为与真 LWJGL2 **不保证一致** → JInputBackend 要在两侧分别实测（并入 E3）。
 
 > ⚠️ Windows `ReadFile` 不返回 Report ID 首字节，Linux `hidraw` read 会带——两套 backend 必须在一个共享层里把差异抹平（详见 `PROTOCOL.md` §6）。
 

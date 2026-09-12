@@ -1,0 +1,365 @@
+package controllergtnh.probe;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * E2 probe: drive a Triton (Steam Controller 2026) straight over raw HID from Java
+ * and report what actually comes back. See docs/EXPERIMENTS.md.
+ *
+ * <pre>
+ *   --list                     enumerate 28DE:* devices and exit
+ *   --transport=auto|panama|hid4java
+ *   --seconds=N               run for N seconds (default 10)
+ *   --imu                      enable the IMU (SETTING_IMU_MODE)
+ *   --rumble=LEFT[,RIGHT]      send a haptic rumble report (0..65535)
+ *   --print=all|state|events   output verbosity (default events)
+ *   --no-lizard-off            do not disable lizard mode (to observe the default)
+ *   --raw                      hex dump every report
+ *   --selftest                 offline protocol checks, no hardware needed
+ * </pre>
+ */
+public final class Probe {
+
+    public static void main(String[] args) throws Exception {
+        List<String> list = new ArrayList<String>();
+        for (String a : args) list.add(a);
+
+        if (list.contains("--selftest")) {
+            System.exit(selftest());
+        }
+
+        String transportName = opt(list, "--transport", "auto");
+        int seconds = Integer.parseInt(opt(list, "--seconds", "10"));
+        boolean wantImu = list.contains("--imu");
+        boolean noLizardOff = list.contains("--no-lizard-off");
+        boolean verboseRaw = list.contains("--raw");
+        String printMode = opt(list, "--print", "events");
+        String rumble = opt(list, "--rumble", null);
+
+        Transport t = newTransport(transportName);
+        System.out.println("transport   = " + t.name());
+        System.out.println("java        = " + System.getProperty("java.version")
+                + " (" + System.getProperty("os.name") + " " + System.getProperty("os.arch") + ")");
+
+        List<Transport.Device> devices = t.enumerate(Triton.VID);
+        if (devices.isEmpty()) {
+            System.out.println("NO 28DE:* DEVICE FOUND.");
+            System.out.println("Check: is the controller plugged in (wired / Puck dongle)?");
+            System.out.println("       Is Steam running? (E1 is exactly about that -- for E2 the");
+            System.out.println("       documented baseline is Steam NOT running.)");
+            t.close();
+            System.exit(2);
+        }
+        System.out.println("devices:");
+        for (Transport.Device d : devices) System.out.println("  " + d);
+        if (list.contains("--list")) { t.close(); return; }
+
+        Transport.Device chosen = devices.get(0);
+        for (Transport.Device d : devices) {
+            if (d.productId == Triton.PID_WIRED || d.productId == Triton.PID_PUCK) chosen = d;
+        }
+        System.out.println("opening     = " + chosen);
+        t.open(chosen);
+
+        if (!noLizardOff) {
+            int rc = t.sendFeatureReport(Triton.disableLizardMode());
+            System.out.println("lizard-off  = " + rc + " bytes (rc != 64 means the feature report was rejected)");
+        } else {
+            System.out.println("lizard-off  = SKIPPED (--no-lizard-off): expecting boot mouse/keyboard reports");
+        }
+
+        if (wantImu) {
+            System.out.println("imu         = " + t.sendFeatureReport(Triton.enableImu()) + " bytes");
+        }
+
+        final Transport tf = t;
+        final boolean vRaw = verboseRaw;
+        final String pMode = printMode;
+        final Stats stats = new Stats();
+        final byte[] buf = new byte[128];
+
+        Thread reader = new Thread(new Runnable() {
+            @Override public void run() {
+                while (!Thread.currentThread().isInterrupted()) {
+                    int n;
+                    try {
+                        n = tf.readReport(buf, 0);
+                    } catch (Exception e) {
+                        System.out.println("READ ENDED: " + e.getMessage());
+                        stats.ioFailed = true;
+                        return;
+                    }
+                    if (n <= 0) continue;
+                    normalize(buf, n, stats);
+                    Frame f = Triton.parse(buf, n);
+                    stats.count(f);
+                    if (f == null) continue;
+                    if (vRaw) System.out.println("  raw " + Triton.firstBytes(buf, n, Math.min(n, 64)));
+                    if (shouldPrint(f, pMode, stats)) System.out.println(f.summary());
+                }
+            }
+        }, "triton-read");
+        reader.setDaemon(true);
+        reader.start();
+
+        long end = System.currentTimeMillis() + seconds * 1000L;
+        long lastLizard = System.currentTimeMillis();
+        while (System.currentTimeMillis() < end && !stats.ioFailed) {
+            Thread.sleep(100);
+            long now = System.currentTimeMillis();
+            if (!noLizardOff && now - lastLizard >= 3000) {   // SDL refreshes every 3s vs an ~8s watchdog
+                int rc = tf2Send(t, Triton.disableLizardMode());
+                lastLizard = now;
+                stats.lizardRefreshes++;
+                if (rc != Triton.FEATURE_REPORT_BYTES) {
+                    System.out.println("lizard heartbeat FAILED rc=" + rc);
+                }
+            }
+        }
+
+        if (rumble != null) {
+            int comma = rumble.indexOf(',');
+            int left = comma < 0 ? Integer.parseInt(rumble) : Integer.parseInt(rumble.substring(0, comma));
+            int right = comma < 0 ? left : Integer.parseInt(rumble.substring(comma + 1));
+            System.out.println("rumble left=" + left + " right=" + right + " rc="
+                    + t.sendOutputReport(Triton.rumble(left, right)) + " (re-sent every 40ms for 1s)");
+            long stop = System.currentTimeMillis() + 1000;
+            while (System.currentTimeMillis() < stop) {
+                t.sendOutputReport(Triton.rumble(left, right));
+                Thread.sleep(40);
+            }
+        }
+
+        stats.report(seconds);
+        t.close();
+        System.exit(stats.stateFrames > 0 ? 0 : 3);
+    }
+
+    private static int tf2Send(Transport t, byte[] report) {
+        try {
+            return t.sendFeatureReport(report);
+        } catch (Exception e) {
+            System.out.println("feature write failed: " + e);
+            return -1;
+        }
+    }
+
+    private static boolean shouldPrint(Frame f, String mode, Stats s) {
+        if ("all".equals(mode)) return true;
+        boolean state = "state".equals(f.kind) || "state(ts)".equals(f.kind);
+        if ("state".equals(mode)) return state && s.stateChanged(f);
+        // events: only print state frames whose buttons changed, plus all non-state frames
+        if (!state) return true;
+        return s.stateChanged(f);
+    }
+
+    /**
+     * If the OS stripped the report id (Windows does this when the top-level
+     * collection has exactly one input report id), shift right and re-insert the id
+     * we last saw. Records that it happened so E2 can settle the question.
+     */
+    private static void normalize(byte[] buf, int n, Stats stats) {
+        int first = buf[0] & 0xFF;
+        if (isKnownId(first)) {
+            stats.idPresent++;
+            stats.lastId = first;
+            return;
+        }
+        // Does the *second* byte look like a report id? Then the stream is
+        // self-describing and we just saw an unexpected leading byte.
+        if (n > 1 && isKnownId(buf[1] & 0xFF)) {
+            stats.idStrayLeading++;
+            return;
+        }
+        if (stats.lastId != 0 && n + 1 <= buf.length) {
+            System.arraycopy(buf, 0, buf, 1, n);
+            buf[0] = (byte) stats.lastId;
+            stats.idStripped++;
+        } else {
+            stats.idUnknown++;
+        }
+    }
+
+    private static boolean isKnownId(int id) {
+        return id == Triton.RPT_STATE || id == Triton.RPT_STATE_BLE
+                || id == Triton.RPT_STATE_TIMESTAMP || id == Triton.RPT_BATTERY
+                || id == Triton.RPT_WIRELESS_STATUS || id == Triton.RPT_WIRELESS_STATUS_X;
+    }
+
+    /** Reflective so the Java 8 build never links against the FFM classes. */
+    private static Transport newTransport(String which) throws Exception {
+        String os = System.getProperty("os.name", "").toLowerCase();
+        if ("hid4java".equals(which)) return new Hid4JavaTransport();
+        if ("panama".equals(which) || "auto".equals(which)) {
+            String cls = os.contains("win")
+                    ? "controllergtnh.probe.panama.WindowsHidTransport"
+                    : (os.contains("linux") ? "controllergtnh.probe.panama.LinuxHidTransport" : null);
+            if (cls != null) {
+                try {
+                    return (Transport) Class.forName(cls).getDeclaredConstructor().newInstance();
+                } catch (Throwable e) {
+                    if ("panama".equals(which)) throw new Exception("Panama transport unavailable: " + e, e);
+                    System.out.println("panama transport unavailable (" + e + "), falling back to hid4java");
+                }
+            }
+        }
+        return new Hid4JavaTransport();
+    }
+
+    private static String opt(List<String> args, String key, String def) {
+        for (String a : args) {
+            if (a.startsWith(key + "=")) return a.substring(key.length() + 1);
+        }
+        return def;
+    }
+
+    /* ------------------------------------------------------------ selftest */
+
+    private static int selftest() {
+        int fails = 0;
+        // 1. feature report layout
+        byte[] fr = Triton.disableLizardMode();
+        fails += check("feature report length", fr.length, 64);
+        fails += check("feature report id", fr[0] & 0xFF, 0x01);
+        fails += check("msg type", fr[1] & 0xFF, 0x87);
+        fails += check("msg length", fr[2] & 0xFF, 3);
+        fails += check("SETTING_LIZARD_MODE", fr[3] & 0xFF, 9);
+        fails += check("LIZARD_MODE_OFF", (fr[4] & 0xFF) | ((fr[5] & 0xFF) << 8), 0);
+        byte[] imu = Triton.enableImu();
+        fails += check("SETTING_IMU_MODE", imu[3] & 0xFF, 48);
+        fails += check("GYRO_MODE_RAW", (imu[4] & 0xFF) | ((imu[5] & 0xFF) << 8), 0x18);
+
+        // 2. rumble report
+        byte[] rb = Triton.rumble(0x1234, 0x5678);
+        fails += check("rumble length", rb.length, 10);
+        fails += check("rumble id", rb[0] & 0xFF, 0x80);
+        fails += check("rumble left", (rb[4] & 0xFF) | ((rb[5] & 0xFF) << 8), 0x1234);
+        fails += check("rumble right", (rb[7] & 0xFF) | ((rb[8] & 0xFF) << 8), 0x5678);
+
+        // 3. synthesise a 0x42 frame and check every offset round-trips
+        byte[] rpt = new byte[1 + Triton.PAYLOAD_LEN_STATE];
+        rpt[0] = (byte) Triton.RPT_STATE;
+        int p = 1;
+        rpt[p++] = 7;                                     // seq
+        putU32(rpt, p, Triton.BTN_A | Triton.BTN_TOUCH_LEFT_PAD); p += 4;
+        putS16(rpt, p, (short) 16384); p += 2;            // left trigger
+        putS16(rpt, p, (short) 0); p += 2;                // right trigger
+        putS16(rpt, p, (short) -1234); p += 2;            // LX
+        putS16(rpt, p, (short) 500); p += 2;              // LY
+        putS16(rpt, p, (short) 100); p += 2;              // RX
+        putS16(rpt, p, (short) -200); p += 2;             // RY
+        putS16(rpt, p, (short) 20000); p += 2;            // padL X
+        putS16(rpt, p, (short) -10000); p += 2;           // padL Y
+        putS16(rpt, p, (short) 1234); p += 2;             // padL pressure
+        putS16(rpt, p, (short) 300); p += 2;              // padR X
+        putS16(rpt, p, (short) 400); p += 2;              // padR Y
+        putS16(rpt, p, (short) 0); p += 2;                // padR pressure
+        putU32(rpt, p, 987654L); p += 4;                  // imu ts
+        putS16(rpt, p, (short) 10); p += 2;               // ax
+        putS16(rpt, p, (short) 20); p += 2;               // ay
+        putS16(rpt, p, (short) -16384); p += 2;           // az
+        putS16(rpt, p, (short) 1000); p += 2;             // gx
+        putS16(rpt, p, (short) 2000); p += 2;             // gy
+        putS16(rpt, p, (short) 3000);                     // gz
+        fails += check("payload length == 45", p + 2 - 1, Triton.PAYLOAD_LEN_STATE);
+
+        Frame f = Triton.parse(rpt, rpt.length);
+        fails += check("parse kind", f.kind, "state");
+        fails += check("parse seq", f.seq, 7);
+        fails += check("parse buttons", Integer.toHexString(f.buttons), Integer.toHexString(Triton.BTN_A | Triton.BTN_TOUCH_LEFT_PAD));
+        fails += check("parse stickLX", f.stickLeftX, -1234);
+        fails += check("parse stickRY", f.stickRightY, -200);
+        fails += check("parse padLX", f.padLeftX, 20000);
+        fails += check("parse padRpressure", f.padRightPressure, 0);
+        fails += check("parse imu present", f.hasImu, true);
+        fails += check("parse gz", f.gyroZ, 3000);
+        fails += check("imu ts", (int) f.imuTimestamp, 987654);
+        System.out.println("decoded     = " + f.summary());
+        System.out.println("canonical   = " + f.canonical());
+
+        // 4. scaling sanity (matches SDL's formulas)
+        fails += check("padX(0) == .5", Float.toString(Triton.padX((short) 0)), "0.5");
+        fails += check("padY sign flip", Float.toString(Triton.padY((short) -32768)), "1.0");
+        fails += check("stick(-32768)", Float.toString(Triton.stick((short) -32768)), "-1.0");
+        fails += check("trigger released (raw 0)", Float.toString(Triton.trigger((short) 0)), "0.0");
+        fails += check("trigger half", Float.toString(Triton.trigger((short) 16384)), "0.5");
+        fails += checkNear("trigger full", Triton.trigger((short) 32767), 1.0f, 0.001f);
+
+        // 5. short report must not throw
+        byte[] truncated = new byte[8];
+        truncated[0] = (byte) Triton.RPT_STATE;
+        fails += check("truncated handled", Triton.parse(truncated, truncated.length).kind, "TOO_SHORT");
+
+        System.out.println(fails == 0 ? "SELFTEST PASS" : "SELFTEST FAIL (" + fails + ")");
+        return fails == 0 ? 0 : 1;
+    }
+
+    private static void putS16(byte[] b, int off, short v) {
+        b[off] = (byte) (v & 0xFF);
+        b[off + 1] = (byte) ((v >> 8) & 0xFF);
+    }
+
+    private static void putU32(byte[] b, int off, long v) {
+        b[off] = (byte) (v & 0xFF);
+        b[off + 1] = (byte) ((v >> 8) & 0xFF);
+        b[off + 2] = (byte) ((v >> 16) & 0xFF);
+        b[off + 3] = (byte) ((v >> 24) & 0xFF);
+    }
+
+    private static int checkNear(String what, float actual, float expected, float tol) {
+        boolean ok = Math.abs(actual - expected) <= tol;
+        System.out.println((ok ? "  ok   " : "  FAIL ") + what + " = " + actual
+                + (ok ? "" : " (expected " + expected + " +/- " + tol + ")"));
+        return ok ? 0 : 1;
+    }
+
+    private static int check(String what, Object actual, Object expected) {
+        boolean ok = String.valueOf(actual).equals(String.valueOf(expected));
+        System.out.println((ok ? "  ok   " : "  FAIL ") + what + " = " + actual
+                + (ok ? "" : " (expected " + expected + ")"));
+        return ok ? 0 : 1;
+    }
+
+    /* --------------------------------------------------------------- stats */
+
+    private static final class Stats {
+        long total, stateFrames, batteryFrames, wirelessFrames, unknownFrames, tooShort;
+        long lastButtons = -1;
+        int idPresent, idStripped, idStrayLeading, idUnknown;
+        int lastId;
+        int lizardRefreshes;
+        volatile boolean ioFailed;
+
+        boolean stateChanged(Frame f) {
+            if (f.buttons != lastButtons) {
+                lastButtons = f.buttons;
+                return true;
+            }
+            return false;
+        }
+
+        void count(Frame f) {
+            if (f == null) return;
+            total++;
+            if ("state".equals(f.kind) || "state(ts)".equals(f.kind)) stateFrames++;
+            else if ("battery".equals(f.kind)) batteryFrames++;
+            else if ("wireless".equals(f.kind)) wirelessFrames++;
+            else if ("TOO_SHORT".equals(f.kind)) tooShort++;
+            else unknownFrames++;
+        }
+
+        void report(int seconds) {
+            System.out.println("---------------- E2 result ----------------");
+            System.out.printf("frames           : %d in %ds (~%.1f Hz)%n", total, seconds, total / (double) seconds);
+            System.out.printf("  state (0x42/45): %d  [%s]%n", stateFrames,
+                    stateFrames > 0 ? "LIZARD MODE IS OFF -- raw state reports flowing" : "NONE -- still in lizard mode or device silent");
+            System.out.printf("  battery/wireless: %d/%d  unknown: %d  too-short: %d%n",
+                    batteryFrames, wirelessFrames, unknownFrames, tooShort);
+            System.out.printf("report-id bytes  : present-in-stream=%d stripped-by-OS=%d stray-leading=%d unknown=%d%n",
+                    idPresent, idStripped, idStrayLeading, idUnknown);
+            System.out.printf("lizard heartbeats: %d (3s interval, watchdog is ~8s)%n", lizardRefreshes);
+            System.out.println("-------------------------------------------");
+        }
+    }
+}

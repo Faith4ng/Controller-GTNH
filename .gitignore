@@ -19,3 +19,8 @@ hs_err_pid*.log
 # Local scratch / device dumps
 tmp/
 *.hexdump
+
+# E2 probe: dependencies are fetched by build.sh (URLs pinned there), out/ is generated
+experiments/*/lib/
+experiments/*/out/
+experiments/*/*.jar

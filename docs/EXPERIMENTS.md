@@ -1,7 +1,18 @@
-# Go/No-Go 实验（E1–E4）
+# Go/No-Go 实验（E1–E5）
 
-这四条决定架构里的未定分支。**设备已在手**（Steam Controller 2026 ×1、Xbox 手柄 ×1），可在本机 WSL + Windows 双侧完成。
-**开工顺序：E2 → E1 → E3 → E4**（E2 风险最低且不被 E1 阻塞；Deck 场景在 E1 出结果前是 Non-Goal N8）。
+这五条决定架构里的未定分支。**设备已在手**（Steam Controller 2026 ×1、Xbox 手柄 ×1），但
+**当前未插入**（2026-09-13 实测：Windows 侧 `VID_28DE` 枚举计数 = 0，Xbox 手柄也不在）。
+**开工顺序：E2 → E1 → E3 → E4/E5**（E2 风险最低且不被 E1 阻塞；Deck 场景在 E1 出结果前是 Non-Goal N8）。
+
+### E2 进度（软件部分已完成，硬件部分待插）
+
+`experiments/triton-probe/` 已写完并可用：
+- `./build.sh run` → **`--selftest` 29 项全通过**（协议常量与字段偏移已对齐 SDL3 上游）
+- `./build.sh list` → Linux Panama(FFM) 传输层已实际执行（libc 符号绑定 + `/sys` 枚举跑通）
+- 缺的只有一件事：**插上手柄，在 Windows 上跑 `./build.sh probe --seconds=20 --raw`**
+
+自测已修正一条语义：扳机原始值 **0 = 完全松开**（非居中），由 SDL 的 `raw*2-32768` 映射
+反推，仍需硬件确认。
 
 ---
 
@@ -66,15 +77,39 @@ PY
 
 ---
 
-## E4 — Multi-Release JAR 在两套 mod 类加载器下是否成立
+## E4 — 嵌套 backend jar + 私有类加载器能不能用（**已重写：MR-JAR 方案被推翻**）
 
-**问题**：1.7.10 的 mod 加载（Forge 老 LaunchClassLoader，以及 GTNH 那套改造过的加载器）是否把 `META-INF/versions/22/` 的类当回事。
-**为什么重要**：决定交付形态是**一个 jar 通吃两基线**还是**双产物**（D5 的落地形式，B5）。
-**步骤**：
-1. 造一个最小 mod jar：根目录类打印 `backend=base(java8)`，`META-INF/versions/22/` 同名类打印 `backend=panama`，manifest 加 `Multi-Release: true`。
-2. 分别在 ①vanilla 1.7.10 Forge + JDK 8 ②GTNH/lwjgl3ify + JDK 21 ③同环境手动 `-Java-Agent`/无（交叉验证）下启动，看日志里选到哪条。
-3. 特别注意：mod 以**目录形式**（dev 环境 `build/classes`）与**jar 形式**运行时行为可能不同——两种都要测，否则会出现"dev 跑得通、发布版跑不通"。
-**判据**：三个环境各自选对 backend = PASS；若任一环境忽略 `versions/` → 退回双产物并在 mod 页面写清系统要求。
+**为何变**：有证据表明 1.7.10 的 mod 类加载器不看 `META-INF/versions/`（lwjgl3ify 明确让
+UniMixins 的 JarDiscoverer 忽略它；RetroFuturaBootstrap 的 `LaunchClassLoader` 无版本选择；
+GTNH #10447 有报错先例）。详见 `DECISIONS.md` D5 修正。
+
+**新形态**：主 jar（全 Java 8 字节码）内含 `libs/backend-panama.jar`；启动时若
+`java.specification.version >= 22`，则将其解到临时目录并用 `URLClassLoader` 加载，通过反射拿
+`Transport` 实例。
+
+**具体问题**：
+1. 从私有 loader 返回的对象能否被父 loader 加载的主代码正常调用（`Transport` 接口必须对两者
+   都可见，否则 `ClassCastException` / `LinkageError`）？
+2. 临时目录写入与多实例（Prism 多个 instance）下的文件锁定/清理。
+3. 老 LaunchClassLoader 的 `classLoaderExceptions` 是否遮蔽 `java.lang.foreign`？
+
+**步骤**：复用 E5 的工程，参加一个假 `backend-panama.jar`（内部类只打印自己的 `Location` 与
+loader）；在 ①vanilla Forge + JDK 8 ②GTNH/lwjgl3ify + JDK 25 两侧各跑一次，看能否打印
+`backend=panama` 且无 LinkageError。dev（目录形态）与 jar（发布形态）**两种都要测**。
+**判据**：两侧都能反射拿到实例并完成一次调用 = PASS；否则改用退路：**纯反射驱动 FFM**
+（`Class.forName("java.lang.foreign.Linker")` 等，GTNH 调研推荐形态）。
+
+## E5 — GTNH starter/RFG 产出的 jar 能否在 vanilla Forge 1.7.10 + Java 8 上加载
+
+**问题**：现代化侧工具链（Gradle 9.3.1 + JDK 25 + RetroFuturaGradle + Jabel→Java 8 字节码）
+产出的 mod jar，是否只依赖 vanilla 就能在 Forge 10.13.4.1614 + Java 8 上加载。
+**为何重要**：能 → 只养**一套**构建工具链，D11 的双工具链成本归零，发布覆盖面不降级；
+不能 → 必须同时养 FG1.2.11 / Gradle 4.4.1 工程。
+**已知干扰项**：RFG/GTNHGradle 会注入 manifest 属性；`usesShadowedDependencies`、UniMixins
+引导要求、GTNHLib/lwjgl3ify 依赖仅在 `modern` 模式下拉入。
+**步骤**：用 starter 工程写一个只弹一条日志的假 mod → `./gradlew build` → 把
+`build/libs/*.jar` 放进 vanilla 1.7.10 Forge 实例（JDK 8）→ 看日志与是否崩；同一 jar 再放进
+GTNH 实例做对照。
 
 ---
 
@@ -89,4 +124,4 @@ PY
 
 ## 实验后需要更新的文件
 
-`PROTOCOL.md`（实测字段/帧率/平台差异）、`ARCHITECTURE.md`（backend 优先级、JInputBackend 去留、ConflictGuard 是否必要）、`DECISIONS.md`（B1–B5 落定）。
+`PROTOCOL.md`（实测字段/帧率/平台差异）、`ARCHITECTURE.md`（backend 优先级、JInputBackend 去留、ConflictGuard 是否必要）、`DECISIONS.md`（B1–B6 落定）。

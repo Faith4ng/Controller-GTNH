@@ -92,6 +92,24 @@ Windows 无 XInput 实测 https://www.windowscentral.com/gaming/pc-gaming/steam-
   生态层面"经常不行"：2019 实测文章直言 "Steam Input doesn't natively support DirectInput... games that aren't compatible"，需 XInputPlus + ViGEm 桥接；另有 Astor63/DirectInput-Generic-Controller-Fix 专治"Steam 环境下 DInput 手柄消失"。
   **jInput + Steam Input 虚拟手柄的直接实测：无任何先例** → 只能实机验证（E3）。且 jInput 2.0.5 的 plugins 目录（OSX/awt/common/linux/windows/wintab）**没有 XInput/raw-HID 插件**，替代要自带 `RalleYTN/XInput-Plugin-for-JInput` 或 JNA 直调。
 
+## 轨道 5：GTNH mod 开发工具链（2026-09-13，因用户提示"社区有个做 mod 的库"而查）
+
+- **⚠️ 社区口传的"GTNH mod 模板库"指 `GTNewHorizons/ExampleMod1.7.10` 的 project starter（starter.zip）**；`GTNHModTemplate` 这个仓库**不存在（404）**，`GTNewHorizons/CoreMod`、`GTNewHorizons/JavaVersionChecker` 也不存在（同名物是 chylex 的启动器工具，无关）。其 README 本身警告："Do not clone or fork this repository when creating a new mod… Use the project starter instead."
+  https://github.com/GTNewHorizons/ExampleMod1.7.10 ・ https://github.com/GTNewHorizons/ExampleMod1.7.10/releases
+- **工具链事实**：`.java-version` = 25，Gradle wrapper **9.3.1**，构建插件是 **RetroFuturaGradle + GTNHGradle**（RFG 自述目标即 "replace use of the legacy ForgeGradle toolchain"），**不再用 ForgeGradle 1.2**。→ 轨道 2 的"Gradle 4.4.1 + FG1.2.11"仍是 vanilla 基线的正确方案，但**已不是 GTNH 生态的方案**。
+  https://github.com/GTNewHorizons/RetroFuturaGradle ・ https://github.com/GTNewHorizons/GTNHGradle
+- **开箱能力**：UniMixins（独立 mixin source set / refmap）、`usesShadowedDependencies` + minimize + **relocate**、GTNH Nexus 发布（`nexus.gtnewhorizons.com`）、可选 Modrinth/CurseForge 发布、**Jabel**（Java 17 语法 → Java 8 字节码，Apache-2.0，GTNH fork 另加了"Remove record from output bytecode"）、**JVM Downgrader**、Spotless(blowdryer) + Checkstyle、AT、CI 复用 `GTNH-Actions-Workflows`（MIT）。
+  https://github.com/GTNewHorizons/jabel ・ https://github.com/unimined/JvmDowngrader ・ https://gtnewhorizons.github.io/GTNHGradle/
+- **❗ MR-JAR 在 1.7.10 上不可用（推翻 D5 原方案）**：① lwjgl3ify README 写明其 mixin 让 UniMixins JarDiscoverer **忽略 `module-info.class` 与 `META-INF/versions/*`**（"not Java 9-aware"）；② RetroFuturaBootstrap 的 `LaunchClassLoader` 按 `jar!/path` 直取类，无版本选择；③ GTNH 整合包 issue #10447 有读 `META-INF/versions/11/...` 报错先例。
+  https://github.com/GTNewHorizons/lwjgl3ify/blob/master/README.MD ・ https://github.com/GTNewHorizons/RetroFuturaBootstrap/blob/master/src/main/java/net/minecraft/launchwrapper/LaunchClassLoader.java ・ https://github.com/GTNewHorizons/GT-New-Horizons-Modpack/issues/10447
+- **❗ Jabel / JVM Downgrader 都不能提供 `java.lang.foreign`**：前者只放开 javac 对 Java 8 target 的语法检查（不供新 API）；后者的 stdlib stub 是精选子集（默认由 GTNHLib 提供，未含 FFM）→ **FFM 必须零编译期引用（反射）或跑在独立加载的嵌套 jar 里**。
+- **lwjgl3ify**：最低 Java 17；把字节码里的 `org/lwjgl/` 引用**重写成 `org/lwjglx/`**（LwjglRedirectTransformer），直连真 LWJGL3 需 `@Lwjgl3Aware` 或 manifest `Lwjgl3ify-Aware: true`；运行时 classpath 含真 LWJGL3（GLFW joystick 可用）；`lwjgl-sdl` 被 minify 进去但**无高级 GameController 封装**。
+  https://github.com/GTNewHorizons/lwjgl3ify/blob/master/src/main/java/me/eigenraven/lwjgl3ify/rfb/transformers/LwjglRedirectTransformer.java
+- **GTNH 默认 JDK 25 属实**：wiki 推荐 Java 25（仅 GTNH 2.8+ 兼容）并建议用 Prism Launcher；模板自带 `runClient25` 任务。
+  https://wiki.gtnewhorizons.com/wiki/Installing_and_Migrating ・ https://wiki.gtnewhorizons.com/wiki/Development
+- **许可证**：模板 MIT；RFG / GTNHGradle LGPL-2.1；Jabel Apache-2.0；JvmDowngrader LGPL-2.1（+商用双许可）；lwjgl3ify / RetroFuturaBootstrap LGPL-3.0；UniMixins 标 NOASSERTION（正文未确认）；**NewHorizonsCoreMod GPL-3.0 → 不要拷其代码**。构建期插件/外部依赖不打包则无传染，以 MIT 发布可行。
+- 未核实：Jabel 对 records/sealed 的完整运行约束；`--release 8` vs `-target 8` 的具体参数（影响编译期能否引用新 API）；UniMixins 许可正文。
+
 ---
 
 ## 尚未闭环的项（立项后需补）

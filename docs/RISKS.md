@@ -19,7 +19,10 @@
 | R12 | macOS 完全未取证 | 低 | 中 | **N2 已决：不支持/未验证**，README 明写 | 已关闭 |
 | R13 | 老工具链的持续可用性（FG 上游已坏，靠 GTNH fork；老 maven 资源/assets 下载） | 低 | 中 | 锁死 Gradle 4.4.1 + GTNH FG fork + 首次构建后固化缓存；**D7 选择不在 CI 里真起 MC**，正面绕开这个坑 | 已缓解 |
 | R14 | Wayland/XWayland：1.7.10 的 LWJGL2 无 Wayland 后端；lwjgl3ify 自身仍有鼠标 warp bug（#215/#341） | 低 | 中 | GUI 虚拟指针在 Java 层实现，不依赖 OS 绝对指针注入（相对优势，已写进 README） | 已缓解 |
-| R16 | **MR-JAR 语义不被 1.7.10 的 mod 类加载器透传**（LaunchClassLoader / GTNH 改造版；dev 目录形态与 jar 形态行为可能不一致） | 中 | 中 | E4 专门验证；失败则退回双产物，mod 页面写清系统要求 | 待 E4 |
+| R16 | ~~MR-JAR 语义不被 1.7.10 的 mod 类加载器透传~~ | 中 | — | **已发生（被证实）**：lwjgl3ify 主动忽略 `META-INF/versions/*`，RFB `LaunchClassLoader` 无版本选择，GTNH #10447 有报错先例 → 方案改为**嵌套 jar + 私有 loader**（E4），退路为纯反射 FFM | 已改设计 |
+| R17 | **两套构建工具链并存**（现代化 RFG/Gradle 9.3.1/JDK 25 与 vanilla FG1.2.11/Gradle 4.4.1/JDK 8），依赖与发布脚本双养 | 中 | 高 | E5 先测"RFG 产物能否在 vanilla Forge + Java 8 加载"；能则归一（Jabel 本就输出 Java 8 字节码） | 待 E5 |
+| R18 | **lwjgl3ify 的 ASM 重写**会把 `org/lwjgl/` 引用改成 `org/lwjglx/`，真 LWJGL3（GLFW）需 `@Lwjgl3Aware` / manifest 标记 | 中 | 高（在 GTNH 环境下） | 不编译期直连 LWJGL3：要么反射用字符串类名（避开改写），要么走 FFM完整绕开 LWJGL；JInputBackend 两侧分别实测 | 设计已约 |
+| R19 | 从 GTNH 抄代码时的**许可证传染**：NewHorizonsCoreMod 是 GPL-3.0，lwjgl3ify/RFB/JVM Downgrader 是 LGPL | 中 | 中 | 只参考 **MIT/Apache** 项目（ExampleMod 模板 MIT、Controllable MIT、Jabel Apache）；LGPL 依赖只作外部引用不打包 | 严格规避 |
 
 ## 已排除的伪风险
 
@@ -27,3 +30,4 @@
 - "1.7.10 没有 Mixin" → UniMixins 官方支持 1.7.10。
 - "GUI 导航需要伪造 OS 鼠标事件" → 不需要，直接调 `GuiScreen` 方法。
 - "选 Panama 才能用 SDL3" → 不成立：**SDL3 没有任何 Java 绑定**（libsdl4j 是 SDL2，且 SDL2 无 Triton 驱动）。放宽基线买到的是 FFM 的零依赖，不是 SDL。
+- "FFM 可以编译期直写然后由 Jabel/JVM Downgrader 降级" → 不成立（两者都不提供 `java.lang.foreign`），所以一开始就按"零编译期引用 + 嵌套 jar"设计，而不是先写错再返工。
