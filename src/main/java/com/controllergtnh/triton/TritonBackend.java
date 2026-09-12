@@ -58,6 +58,8 @@ public final class TritonBackend implements DeviceBackend {
     private int lastHighSent = -1;
     private int pendingLow;
     private int pendingHigh;
+    /** Buttons seen anywhere in the current poll, latched onto the snapshot at its end. */
+    private int pollButtonOr;
     private int batteryLevel = -1;
     private int batteryChargeState = -1;
     private String lastOpenFailure;
@@ -138,20 +140,21 @@ public final class TritonBackend implements DeviceBackend {
             return;
         }
         byte[] buf = readBuf;
+        pollButtonOr = 0;
         for (int i = 0; i < MAX_FRAMES_PER_POLL; i++) {
             int n;
             try {
                 n = link.read(buf, 0);
             } catch (Exception e) {
                 stalled = true;
-                return;
+                break; // fall through to the latch: frames already read this tick still count
             }
             if (n == 0) {
-                return; // nothing pending; the next tick will pick them up
+                break; // nothing pending; the next tick will pick them up
             }
             if (n < 0) {
                 stalled = true;
-                return;
+                break;
             }
             stream.accept(buf, n, !link.reportIdStrippedByOs(), new ReportStream.Sink() {
 
@@ -159,12 +162,22 @@ public final class TritonBackend implements DeviceBackend {
                 public void onReport(TritonProtocol.Frame f) {
                     if (f.isState()) {
                         state = f.toState();
+                        pollButtonOr |= f.buttons;
                     } else if (f.kind == TritonProtocol.Kind.BATTERY) {
                         batteryChargeState = f.batteryChargeState;
                         batteryLevel = f.batteryLevel;
                     }
                 }
             });
+        }
+        if (pollButtonOr != 0) {
+            // The link runs at ~265 Hz and the client ticks at 20, so a tap can open and
+            // close entirely inside one poll. Latching "seen down during this poll" onto the
+            // snapshot is what stops those taps from vanishing; the price is that a release
+            // can be delayed by one tick, which is far less visible than a lost press.
+            state = state.toBuilder()
+                .buttons(state.buttons | pollButtonOr)
+                .build();
         }
         // If we filled the budget there is probably more queued; that is fine, the next
         // tick catches up. Losing tail frames is deliberate: the game thread never drains

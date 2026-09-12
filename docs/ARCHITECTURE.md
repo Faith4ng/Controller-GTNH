@@ -55,6 +55,7 @@ capabilities:   EnumSet<{TOUCHPAD, MOTION, HAPTICS, LED, GRIP_SENSE, STICK_TOUCH
 | 方式 | 用途 | 实现 |
 |---|---|---|
 | **A. 按键注入** | 原版键位语义（WASD/跳/潜行/攻击/使用） | 调 `KeyBinding.setKeyBindState(mcKeyCode, bool)`（1.7.10 里就是 `func_74510_a`），让原版逻辑照常跑 |
+| **A0. `KeyBinding.setKeyBindState(code, pressed)` + `Entity.setAngles(yaw, pitch)`** | **数字量行走/跳/蹲/攻击/使用/物品栏 + 视角**（读自反编译源码，非推测） | **零 mixin、零 ASM**。`setKeyBindState` 直接写 `KeyBinding.pressed`（`KeyBinding.java:41`），而 MC 自己就是这么喂的（`Minecraft.java:1839`）；`EntityRenderer` 用公开的 `Entity.setAngles(float,float)` 转视角（`Entity.java:360`），我调同一个方法。**MVP 因此完全不需要 mixin**，B/C 只为"模拟量幅度"和"GUI 光标"服务 |
 | **B. 直接改 `MovementInput`** | **模拟量**移动（A 做不到，键盘只有 0/1） | Mixin 注入 `MovementInputFromOptions.updatePlayerMoveState()` 末尾覆盖 `moveForward/moveStrafe` 为 float |
 | **C. GUI 虚拟指针** | 背包/箱子/UI 导航 | **不经 OS**：在 `GuiScreen.handleInput` 的 mixin 里，用自己的光标坐标直接调 `mouseClicked/mouseMovedOrUp/keyTyped`，不伪造 LWJGL `Mouse` 事件 |
 

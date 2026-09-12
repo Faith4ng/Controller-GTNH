@@ -53,6 +53,13 @@ public final class WindowsHidTransport implements Transport {
     private static final int OPEN_EXISTING = 3;
     private static final int ERROR_SUCCESS = 0;
 
+    /**
+     * HIDP status codes are not Win32 error codes: hidpi.h defines HIDP_STATUS_SUCCESS as
+     * 0x00110000 (facility 0x11), so comparing HidP_* against 0 reports a successful call as
+     * a failure. hidapi vendors the same constant in hidapi_hidpi.h.
+     */
+    private static final int HIDP_STATUS_SUCCESS = 0x00110000;
+
     /** HIDD_ATTRIBUTES is pack(1): ULONG Size + USHORT VendorID + USHORT ProductID + USHORT Version. */
     private static final MemoryLayout HIDD_ATTRIBUTES = MemoryLayout.structLayout(
             ValueLayout.JAVA_INT.withName("Size"),
@@ -311,8 +318,9 @@ public final class WindowsHidTransport implements Transport {
     /** HIDP_CAPS is 32 USHORT fields (Sizes: 2+2+2+2+2 + 17 reserved + 10 counts = 64 bytes). */
     private static final MemoryLayout HIDP_CAPS =
             MemoryLayout.sequenceLayout(32, ValueLayout.JAVA_SHORT);
-    private static final int CAPS_USAGE = 0;
-    private static final int CAPS_USAGE_PAGE = 1;
+    /** HIDP_CAPS opens with {UsagePage, Usage}, both USHORT, so index 0 is the page. */
+    private static final int CAPS_USAGE_PAGE = 0;
+    private static final int CAPS_USAGE = 1;
     private static final int CAPS_INPUT_BYTES = 2;
     private static final int CAPS_OUTPUT_BYTES = 3;
     private static final int CAPS_FEATURE_BYTES = 4;
@@ -336,7 +344,7 @@ public final class WindowsHidTransport implements Transport {
             MemorySegment caps = a.allocate(HIDP_CAPS);
             int status = (Integer) call(HidP_GetCaps, data, caps);
             String out;
-            if (status != ERROR_SUCCESS) {
+            if (status != HIDP_STATUS_SUCCESS) {
                 out = "HidP_GetCaps failed, status=0x" + Integer.toHexString(status);
             } else {
                 out = String.format(

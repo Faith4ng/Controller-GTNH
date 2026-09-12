@@ -280,3 +280,34 @@
 3. `docs/PROTOCOL.md` §6"平台读取差异"里"Linux 带 id、Windows 不带"这句**只对了一半**：
    实测本设备 Windows **带 id**（`present-in-stream=4264 / stripped=0`）。真正的 Windows 差异是
    **补齐**，不是剥 id。待我按这条重写该节。
+
+---
+
+## 九、第四轮硬件复测（14-caps.txt，20 s，同一 Puck + JDK 25）
+
+| 项 | 结果 |
+|---|---|
+| 帧数/速率 | **5307 帧 / 20.02 s = ~265.0 Hz**（第 3 次独立复现同一数值） |
+| seq 连续性 | `+1=5260 dup=0 jump=0` —— 成帧修复在**第 4 个会话**上依然成立 |
+| report id | `present=5267 stripped-by-OS=0` —— 第 4 次确认 Windows 不剥 id |
+| 读长度分布 | `{54=5305, 108=1}`，`coalesced-splits=1` —— 合并帧约 **1/5400** 概率，低频但真实存在 |
+| 未知 id | `{0x7B=40}`（2.0 Hz，与上一轮完全一致） |
+| **`0x44` 本轮未出现** | 上一轮 ~16–26 Hz 出现，本轮 0 次 → **确认它是会话/状态门控，不是每会话必发** |
+| 四元数 | 静置 `1.000,0.000,0.000,0.000` → **Q15 + Full-MTU 布局在第 2 个独立会话上复现** |
+| 心跳 | 6 次 / 20 s（3 s 间隔），期间 lizard 始终关 |
+
+### 9.1 `HidP_GetCaps failed, status=0x110000` 是我自己的 bug，不是设备的
+
+`HIDP_STATUS_SUCCESS == 0x00110000`（`hidpi.h`；hidapi 在 `windows/hidapi_hidpi.h` 里 vendored 同一常量，
+SDL3 用的就是这份）。我拿它跟 Win32 的 `ERROR_SUCCESS=0` 比，于是**把一次成功的调用报成了失败**，
+caps 因此一次也没印出来。同一个方法里还有第二处错：`HIDP_CAPS` 的头两个字段是
+`{UsagePage, Usage}`，我把标号写反了（`InputReportByteLength` 等在 index 2/3/4，未受影响）。
+
+两处都已修。**结论：`InputReportByteLength` 这个悬案仍未取到数**——它是"13 字节的 0x7B 为何变 54"
+"那次 108 是不是真合并"两个问题的正解，需要重跑一次 probe（见 README 的 14-caps 步骤）。
+
+### 9.2 一条被本轮否证的推测
+
+`0x44` 既不在上游 SDL 枚举里、又不跨会话稳定出现 → 任何"它是某种周期性状态报告"的说法都还没有证据。
+现在能说的只有：**它与 `0x7B` 不同类**（后者 2 Hz 稳定、前者会话门控）。代码里两者一律走
+UNDECODABLE 通道，不猜、不计入帧。

@@ -12,7 +12,7 @@
 | D-A3 | Triton 协议实现以 **SDL3 上游源码**为唯一事实源 | 协议非 Valve 公开规范，只有 SDL 与内核驱动两处独立实现 |
 | D-A4 | Java 侧 HID 访问候选收窄为：**Panama FFM（Java 22+）** 与 **hid4java 0.8.0（Java 8）** 两种；排除 usb4java（Windows 要换驱动）、purejavahidapi（2016 停更，仅作参考实现）、SDL-Java 绑定（SDL3 无绑定，libsdl4j 是 SDL2 且无 Triton 驱动） | 见 `RESEARCH.md` 轨道 4 |
 | D-A5 | GUI 导航走"直接调 `GuiScreen` 方法 + 自绘光标"，不伪造 OS/LWJGL 鼠标事件 | LWJGL2 事件队列由 native 填充不可干净注入；且绕开 Wayland/gamescope 绝对指针问题 |
-| D-A6 | 补丁点：`GuiScreen.handleInput()` / `Minecraft.runTick()` / `KeyBinding.setKeyBindState` / `MovementInputFromOptions` | Forge javadoc + 1.7.10 patch 已取证；`handleInputClick` 不存在于任何版本 |
+| D-A6（**已被源码取证修正**） | 原列 4 个补丁点。实测**前三个都不必 mixin**：`GuiScreen.handleInput()` / `Minecraft.runTick()` / `KeyBinding.setKeyBindState` / `MovementInputFromOptions` | Forge javadoc + 1.7.10 patch 已取证；`handleInputClick` 不存在于任何版本 |
 
 ## 已决（grill-me 2026-09-13）
 
@@ -129,3 +129,26 @@
 `com.gtnewhorizons.retrofuturagradle`（**不是** `retrofuturabuild`）、模板经 GTNHGradle 2.0.20
 解析到 RFG **2.0.2**（RFG 自身最新 2.0.4）、**RFG 2.x 源码要求 Gradle ≥ 9.2**（其 README 的
 "7.6–8.8"是 1.x 时代陈旧描述）。UniMixins 由 `usesMixins=true` 自动接入 `0.3.1:dev`。
+
+## 十五、MVP 的 mixin 数量 = 0（2026-07-13，读反编译源码得出）
+
+`setupDecompWorkspace` 之后本地就有真 1.7.10 源码（`build/rfg/minecraft-src/java`），逐条查证：
+
+| 我以为要 mixin 的东西 | 实际入口 | 证据 |
+|---|---|---|
+| 数字量动作注入 | `KeyBinding.setKeyBindState(int,boolean)` **公开静态**，直接写 `pressed` | `settings/KeyBinding.java:41`，MC 自己在 `Minecraft.java:1839` 同一调用 |
+| "按下"语义（背包/冲刺这种一次性） | `KeyBinding.onTick(int)` → `++pressTime`，`isPressed()` 消费 | `KeyBinding.java:28/105` |
+| 视角旋转 | `Entity.setAngles(float yaw,float pitch)` **公开** | `entity/Entity.java:360`，`EntityRenderer.java:1061` 用的就是它 |
+| 暂停菜单 | `Minecraft.displayGuiScreen(GuiScreen)` 公开 + `GuiIngameMenu` 无参构造 | `Minecraft.java:829` |
+| 受伤触觉 | `EntityLivingBase.hurtTime` **public int** | `EntityLivingBase.java:69` |
+
+仍然需要补丁的只剩两类，都不在 MVP 关键路径上：**模拟量幅度**（B 方案，键盘只有 0/1）与
+**GUI 虚拟光标/列表滚动**（C 方案，`GuiScreen` 的 `handleKeygenButton`/`mouseClicked` 是 protected）。
+
+连带收益（写下来以免将来又想回去）：
+- `usesMixins` 继续 `false` → 不碰 UniMixins、不碰 GTNH  mixin owner 冲突、不需要 mixin 配置文件
+- 风险 R7（1.7.10 mixin 兼容性）与 §3.4 的 mixin 命名空间问题**移出 MVP 关键路径**
+- 兼容性面从"改 MC 字节码"降到"调用公开 API"，被其他 mod 打破的概率大幅下降
+
+反向代价，说清楚：走公开 API 就**拿不到模拟量**，摇杆轻推只能是"走/不走"两档；
+这属于产品手感问题，不是能力问题，等 B/C 方案一起做。

@@ -1,0 +1,141 @@
+package com.controllergtnh.config;
+
+import java.io.File;
+
+import net.minecraftforge.common.config.Configuration;
+
+/**
+ * Forge config, read once at pre-init.
+ *
+ * <p>
+ * There is deliberately <b>no key binding configuration here</b>. Every action is sent to
+ * Minecraft by synthesising a press on whatever key the player already bound in the vanilla
+ * menu (docs/DECISIONS.md N4), so rebinding happens in the vanilla controls screen and this
+ * mod never owns a key code. What is left to tune is feel: dead zones, look speed, haptics.
+ */
+public final class ControllerSettings {
+
+    private static final String CAT_GENERAL = "general";
+    private static final String CAT_MOVEMENT = "movement";
+    private static final String CAT_LOOK = "look";
+    private static final String CAT_FEEDBACK = "feedback";
+    private static final String CAT_DEBUG = "debug";
+
+    public final File file;
+
+    public boolean enabled = true;
+    /** Ignore the physical keyboard while a pad key is held, so W does not double-fire. */
+    public boolean exclusiveKeys = true;
+
+    public double stickDeadzone = 0.20;
+    /** Fraction of stick travel that counts as "fully committed" for a digital action. */
+    public double stickActivation = 0.55;
+
+    public double lookSpeed = 1.0;
+    public boolean invertLookY = false;
+    /** Use the right trackpad for look even when the IMU is streaming. */
+    public boolean preferTrackpadLook = true;
+
+    public boolean hapticsEnabled = true;
+    public double hurtHapticStrength = 0.8;
+    /** Milliseconds of rumble after taking damage. */
+    public int hurtHapticMillis = 140;
+
+    /** Drive the game from {@link com.controllergtnh.api.FakeBackend} instead of hardware. */
+    public boolean devFakeBackend = false;
+    public boolean logDiagnostics = false;
+
+    public ControllerSettings(File file) {
+        this.file = file;
+    }
+
+    public void load() {
+        Configuration cfg = new Configuration(file);
+        cfg.load();
+        try {
+            enabled = cfg
+                .get(
+                    CAT_GENERAL,
+                    "enabled",
+                    true,
+                    "Master switch. With it off no controller is ever opened, so the mod costs nothing.")
+                .getBoolean(true);
+            exclusiveKeys = cfg.get(
+                CAT_GENERAL,
+                "exclusiveKeyInjection",
+                true,
+                "When the pad holds an action whose key is also physically bound, ignore the keyboard for that key. Turn off only to debug double input.")
+                .getBoolean(true);
+            stickDeadzone = cfg
+                .get(
+                    CAT_MOVEMENT,
+                    "stickDeadzone",
+                    0.20,
+                    "Radial dead zone applied to both sticks before any action is read from them.")
+                .getDouble(0.20);
+            stickActivation = cfg
+                .get(
+                    CAT_MOVEMENT,
+                    "stickActivation",
+                    0.55,
+                    "How far the stick must move for a digital action (walk, sneak) to count as pressed.")
+                .getDouble(0.55);
+            lookSpeed = cfg
+                .get(
+                    CAT_LOOK,
+                    "lookSpeed",
+                    1.0,
+                    "Multiplier on top of the vanilla mouse sensitivity, not a replacement for it.")
+                .getDouble(1.0);
+            invertLookY = cfg.get(CAT_LOOK, "invertY", false, "Invert vertical look.")
+                .getBoolean(false);
+            preferTrackpadLook = cfg.get(
+                CAT_LOOK,
+                "preferTrackpad",
+                true,
+                "Trackpad controls the camera. With the IMU available this chooses the gyroscope instead, which is closer to a mouse in the hand.")
+                .getBoolean(true);
+            hapticsEnabled = cfg
+                .get(CAT_FEEDBACK, "haptics", true, "Send rumble to the controller when it supports it.")
+                .getBoolean(true);
+            hurtHapticStrength = cfg
+                .get(CAT_FEEDBACK, "hurtStrength", 0.8, "0..1 rumble amplitude when the player takes damage.")
+                .getDouble(0.8);
+            hurtHapticMillis = cfg.get(CAT_FEEDBACK, "hurtMillis", 140, "How long that pulse lasts.", 0, 2000)
+                .getInt(140);
+            devFakeBackend = cfg
+                .get(
+                    CAT_DEBUG,
+                    "fakeBackend",
+                    false,
+                    "Use the scripted backend. Lets the Minecraft-side logic run with no hardware and no driver.")
+                .getBoolean(false);
+            logDiagnostics = cfg.get(
+                CAT_DEBUG,
+                "logDiagnostics",
+                false,
+                "Every 5 s log report counts, seq continuity and battery. The Triton link measures ~265 Hz; a seq gap means frames are being mis-framed, not dropped by the controller.")
+                .getBoolean(false);
+        } finally {
+            cfg.save();
+        }
+        clamp();
+    }
+
+    private void clamp() {
+        stickDeadzone = bounded(stickDeadzone, 0.0, 0.9);
+        stickActivation = bounded(stickActivation, 0.05, 1.0);
+        lookSpeed = bounded(lookSpeed, 0.05, 8.0);
+        hurtHapticStrength = bounded(hurtHapticStrength, 0.0, 1.0);
+        if (hurtHapticMillis < 0) {
+            hurtHapticMillis = 0;
+        }
+    }
+
+    private static double bounded(double v, double lo, double hi) {
+        if (Double.isNaN(v)) {
+            return lo;
+        }
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+}

@@ -1,0 +1,200 @@
+package com.controllergtnh.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiIngameMenu;
+
+import com.controllergtnh.api.ControllerState;
+import com.controllergtnh.api.DeviceBackend;
+import com.controllergtnh.config.ControllerSettings;
+import com.controllergtnh.triton.TritonBackend;
+import com.controllergtnh.triton.TritonProtocol;
+
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent;
+import cpw.mods.fml.common.gameevent.TickEvent.Phase;
+
+/**
+ * The only place the controller meets Minecraft.
+ *
+ * <p>
+ * Runs on the client tick, in the START phase, so the input it synthesises is visible to
+ * the same tick's player update rather than arriving one tick late.
+ *
+ * <p>
+ * Deliberately small: it moves a joystick reading into key presses and a camera delta,
+ * reopens a vanished device on a slow retry, and keeps the firmware guard alive. Protocol
+ * detail stays behind {@link DeviceBackend}; nothing here knows what a report looks like.
+ */
+public final class ControllerInputHandler {
+
+    /** Re-probe for a controller every 5 s: hot-plug without a 265 Hz hunt on the game thread. */
+    private static final int RETRY_TICKS = 100;
+    private static final int DIAGNOSTIC_TICKS = 100;
+
+    private final ControllerSettings settings;
+    private final BackendProvider provider;
+    private final LookControl look = new LookControl();
+
+    private DeviceBackend backend;
+    private GameKeyInjector keys;
+    private int lastHurtTime;
+    private long hapticUntilMs;
+    private boolean menuWasDown;
+    private int retryCountdown;
+    private int diagnosticCountdown;
+    private boolean loggedUnavailable;
+
+    public ControllerInputHandler(ControllerSettings settings, BackendProvider provider) {
+        this.settings = settings;
+        this.provider = provider;
+    }
+
+    @SubscribeEvent
+    public void onClientTick(ClientTickEvent event) {
+        if (event.phase != Phase.START || !settings.enabled) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.gameSettings == null) {
+            return;
+        }
+        if (keys == null) {
+            keys = new GameKeyInjector(mc.gameSettings);
+        }
+        if (!ensureBackend()) {
+            keys.releaseAll();
+            look.reset();
+            return;
+        }
+
+        // The Triton firmware re-enables its mouse emulation ~8 s after our last refresh; the
+        // backend throttles this to its own cadence, so calling it every tick is free.
+        if (!backend.refreshGuard() && !settings.devFakeBackend) {
+            com.controllergtnh.proxy.CommonProxy.log.warn("Controller guard refresh failed; dropping the device.");
+            backend.close();
+            backend = null;
+            retryCountdown = RETRY_TICKS;
+            return;
+        }
+
+        backend.poll();
+        ControllerState s = backend.state();
+        boolean guiOpen = mc.currentScreen != null;
+        boolean inWorld = mc.inGameHasFocus && mc.thePlayer != null;
+
+        keys.sample(s, settings, !guiOpen);
+        keys.commit();
+
+        if (inWorld) {
+            applyLook(mc, s);
+            applyHaptics(mc);
+        } else {
+            look.reset();
+        }
+        applyMenuToggle(mc, s, guiOpen);
+        maybeLogDiagnostics();
+    }
+
+    private boolean ensureBackend() {
+        if (backend != null) {
+            if (backend.isPresent()) {
+                return true;
+            }
+            com.controllergtnh.proxy.CommonProxy.log.info("Controller disappeared: " + backend.name());
+            backend.close();
+            backend = null;
+            retryCountdown = RETRY_TICKS;
+        }
+        if (retryCountdown > 0) {
+            retryCountdown--;
+            return false;
+        }
+        retryCountdown = RETRY_TICKS;
+        DeviceBackend candidate = provider.create();
+        if (candidate == null) {
+            if (!loggedUnavailable) {
+                loggedUnavailable = true;
+                com.controllergtnh.proxy.CommonProxy.log.info(
+                    "No controller backend available; "
+                        + "set debug.fakeBackend=true to exercise the input path without hardware.");
+            }
+            return false;
+        }
+        if (!candidate.open()) {
+            candidate.close();
+            return false;
+        }
+        backend = candidate;
+        loggedUnavailable = false;
+        com.controllergtnh.proxy.CommonProxy.log.info("Controller online: " + backend.name());
+        return true;
+    }
+
+    private void applyLook(Minecraft mc, ControllerState s) {
+        look.update(s, settings.preferTrackpadLook, 0.05f);
+        float yaw = look.consumeYaw();
+        float pitch = look.consumePitch();
+        if (yaw == 0f && pitch == 0f) {
+            return;
+        }
+        float scale = LookControl.sensitivityScale(mc.gameSettings.mouseSensitivity) * (float) settings.lookSpeed;
+        float invert = settings.invertLookY ? -1f : 1f;
+        // Entity.setAngles(yaw, pitch) takes deltas in degrees, same call EntityRenderer uses
+        // for the mouse, so no patch is needed to move the camera.
+        mc.thePlayer.setAngles(yaw * scale, -pitch * scale * invert);
+    }
+
+    private void applyHaptics(Minecraft mc) {
+        if (!settings.hapticsEnabled) {
+            return;
+        }
+        long now = Minecraft.getSystemTime();
+        if (mc.thePlayer.hurtTime > lastHurtTime) {
+            hapticUntilMs = now + settings.hurtHapticMillis;
+        }
+        lastHurtTime = mc.thePlayer.hurtTime;
+        boolean ringing = now < hapticUntilMs;
+        backend.setHaptics(
+            ringing ? (float) settings.hurtHapticStrength : 0f,
+            ringing ? (float) settings.hurtHapticStrength : 0f);
+    }
+
+    /**
+     * Menu button opens and closes the pause screen. This is the one action that has no
+     * vanilla key binding behind it, so it goes straight to {@code displayGuiScreen}; the
+     * D-pad cursor and list scrolling need synthesised key events and are not here yet.
+     */
+    private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
+        boolean menu = (s.buttons & TritonProtocol.BTN_MENU) != 0;
+        if (menu == menuWasDown) {
+            return;
+        }
+        menuWasDown = menu;
+        if (!menu) {
+            return;
+        }
+        if (guiOpen) {
+            mc.displayGuiScreen(null);
+        } else if (mc.inGameHasFocus && mc.thePlayer != null) {
+            mc.displayGuiScreen(new GuiIngameMenu());
+        }
+    }
+
+    private void maybeLogDiagnostics() {
+        if (!settings.logDiagnostics) {
+            return;
+        }
+        if (--diagnosticCountdown > 0) {
+            return;
+        }
+        diagnosticCountdown = DIAGNOSTIC_TICKS;
+        if (backend instanceof TritonBackend) {
+            TritonBackend t = (TritonBackend) backend;
+            com.controllergtnh.proxy.CommonProxy.log.info(
+                "triton: " + t.stream()
+                    .diagnostics() + " battery=" + t.batteryLevel() + "% imu=" + t.isImuEnabled());
+        } else {
+            com.controllergtnh.proxy.CommonProxy.log.info("backend: " + backend.name());
+        }
+    }
+}

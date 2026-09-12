@@ -16,6 +16,21 @@ import com.controllergtnh.api.ControllerState;
  */
 public class TritonBackendTest {
 
+    /** The captured frame with a given button bitmap and a shifted seq. */
+    private static String hex(int buttons) {
+        byte[] b = ScriptedHidLink.fromHex(TritonProtocolTest.REAL_STATE_FRAME);
+        b[1] = (byte) (b[1] + 1);
+        b[2] = (byte) (buttons & 0xFF);
+        b[3] = (byte) ((buttons >> 8) & 0xFF);
+        b[4] = (byte) ((buttons >> 16) & 0xFF);
+        b[5] = (byte) ((buttons >> 24) & 0xFF);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < b.length; i++) {
+            sb.append(String.format("%02X ", b[i] & 0xFF));
+        }
+        return sb.toString();
+    }
+
     private static final class FakeClock implements TritonBackend.Clock {
 
         long now = 1000L;
@@ -176,6 +191,20 @@ public class TritonBackendTest {
         assertTrue(backend.open());
         assertFalse(backend.isImuEnabled());
         assertTrue(backend.isPresent());
+    }
+
+    @Test
+    public void aTapInsideOnePollIsLatchedOntoTheSnapshot() {
+        // 265 Hz reports against a 20 Hz tick: a button that goes down and up between two
+        // polls must still be visible, or fast taps simply vanish.
+        backend.open();
+        link.give(hex(TritonProtocol.BTN_A));
+        link.give(hex(0));
+        backend.poll();
+        assertEquals(TritonProtocol.BTN_A, backend.state().buttons & TritonProtocol.BTN_A);
+        link.give(hex(0));
+        backend.poll();
+        assertEquals("and it must not latch forever", 0, backend.state().buttons & TritonProtocol.BTN_A);
     }
 
     @Test

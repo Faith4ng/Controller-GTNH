@@ -172,3 +172,23 @@ java -version                       # 期望 25.x（daemon 需要 25）
 `build/libs/` **不会清掉旧名字**，所以 `ls build/libs` 会同时看到两代产物。核对内容前一定先按
 **当前 version 串**去 unzip 对应那个，否则会像我第一次那样验到过期 jar 里根本没有新类。
 （`dirty` 后缀 = 有未提交改动；commit 之后会消失。）
+
+## 九、`shadowImplementation`：R6（JNA 冲突）的现成出口
+
+`dependencies.gradle` 的注释里有一条我之前没读到：
+
+> `shadowImplementation("g:n:v:c")`: effectively the same as API, but **the dependency is included
+> in your jar under a renamed package name**
+
+也就是说 GTNH 约定插件自带**重定位打包**，hid4java 不必以裸 `com.sun.jna` 名字进包，理论上可与
+整合包里别人的 JNA 并存。**这比嵌套 jar 便宜得多**，所以 E4 的紧迫性进一步下降。
+
+悬着的真问题（未验证，别当结论用）：**JNA 的 JNI 符号名是按类全名绑定的**，重定位包名有可能把
+`native` 方法绑定打断；而 JNA 抽资源用的 `"/com/sun/jna/<platform>/"` 是硬编码字符串，
+若资源路径不被重命名反而可能照常工作。**这必须实测，不能推理**。
+
+## 十、我自己踩的一次数据损失（写在这儿免得下次再踩）
+
+为了挡住一个迟到的子代理覆盖，执行了 `git checkout HEAD -- <dir>`，**把自己提交之后的未提交改动
+一起回滚了**。原因：把"我提交的版本"当成了"我的最新版本"。
+规矩：撤销他人覆盖前先 `git stash` 或先把自己的工作提交；或者只对**确认被改**的文件做 checkout。
