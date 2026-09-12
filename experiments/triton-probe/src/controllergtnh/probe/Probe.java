@@ -96,6 +96,13 @@ public final class Probe {
         System.out.println("opening     = " + chosen);
         t.open(chosen);
 
+        String caps = t.describeCaps();
+        if (!caps.isEmpty()) {
+            // Windows reports these per collection; they are the reason a 13-byte
+            // link-status report can reach us as 54 bytes.
+            System.out.println("hid caps      = " + caps);
+        }
+
         if (!noLizardOff) {
             int rc = t.sendFeatureReport(Triton.disableLizardMode());
             System.out.println("lizard-off  = " + rc + " bytes (rc != 64 means the feature report was rejected)");
@@ -376,8 +383,10 @@ public final class Probe {
             }
             probe.interrupt();
             frames = counter[0];
+            String caps = t.describeCaps();
             System.out.println("  " + (frames > 0 ? "STREAMS" : "silent ") + " " + frames
-                    + " state frames -- " + dev.path);
+                    + " state frames -- " + dev.path
+                    + (caps.isEmpty() ? "" : "\n      " + caps));
             try { t.close(); } catch (Throwable ignored) {}
             if (frames > bestFrames) {
                 bestFrames = frames;

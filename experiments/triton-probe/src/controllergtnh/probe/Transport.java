@@ -59,4 +59,10 @@ public interface Transport {
      * frame, which is exactly what produced this run's bogus "seq=123" frames.
      */
     default boolean reportIdStrippedByOs() { return false; }
+
+    /**
+     * What the OS HID layer believes this collection's report sizes are, for logging.
+     * Empty string when the platform cannot say (the probe prints it only if non-empty).
+     */
+    default String describeCaps() { return ""; }
 }

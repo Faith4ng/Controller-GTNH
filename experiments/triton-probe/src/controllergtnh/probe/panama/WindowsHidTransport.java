@@ -67,6 +67,9 @@ public final class WindowsHidTransport implements Transport {
     private final MethodHandle HidD_GetAttributes;
     private final MethodHandle HidD_SetFeature;
     private final MethodHandle HidD_FlushQueue;
+    private final MethodHandle HidD_GetPreparsedData;
+    private final MethodHandle HidP_GetCaps;
+    private final MethodHandle HidD_FreePreparsedData;
     private final MethodHandle SetupDiGetClassDevsW;
     private final MethodHandle SetupDiEnumDeviceInterfaces;
     private final MethodHandle SetupDiGetDeviceInterfaceDetailW;
@@ -88,6 +91,12 @@ public final class WindowsHidTransport implements Transport {
         HidD_GetHidGuid = dc(hid, "HidD_GetHidGuid", FunctionDescriptor.ofVoid(ADDRESS0()));
         HidD_GetAttributes = dc(hid, "HidD_GetAttributes",
                 FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ADDRESS0(), ADDRESS0()));
+        HidD_GetPreparsedData = dc(hid, "HidD_GetPreparsedData",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        HidP_GetCaps = dc(hid, "HidP_GetCaps",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        HidD_FreePreparsedData = dc(hid, "HidD_FreePreparsedData",
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
         HidD_SetFeature = dc(hid, "HidD_SetFeature",
                 FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ADDRESS0(), ADDRESS0(), ValueLayout.JAVA_INT));
         HidD_FlushQueue = dc(hid, "HidD_FlushQueue",
@@ -294,5 +303,56 @@ public final class WindowsHidTransport implements Transport {
         int n = got.get(ValueLayout.JAVA_INT, 0);
         MemorySegment.copy(m, ValueLayout.JAVA_BYTE, 0, buf, 0, n);
         return n;
+    }
+
+
+    /* ------------------------------------------------- HID descriptor caps */
+
+    /** HIDP_CAPS is 32 USHORT fields (Sizes: 2+2+2+2+2 + 17 reserved + 10 counts = 64 bytes). */
+    private static final MemoryLayout HIDP_CAPS =
+            MemoryLayout.sequenceLayout(32, ValueLayout.JAVA_SHORT);
+    private static final int CAPS_USAGE = 0;
+    private static final int CAPS_USAGE_PAGE = 1;
+    private static final int CAPS_INPUT_BYTES = 2;
+    private static final int CAPS_OUTPUT_BYTES = 3;
+    private static final int CAPS_FEATURE_BYTES = 4;
+
+    /**
+     * Ask the HID class driver what it thinks this collection's report sizes are.
+     *
+     * This is the answer to three measurements we could not otherwise explain: why a
+     * 13-byte link-status report (0x7B) arrives as 54 bytes on Windows (padding to
+     * InputReportByteLength), whether the one observed 108-byte read is genuine
+     * dongle coalescing or something about that length, and why writing a 10-byte
+     * rumble report reported 64 bytes written.
+     */
+    @Override public String describeCaps() {
+        if (handle == null || handle.equals(MemorySegment.NULL)) return "";
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment pp = a.allocate(ValueLayout.ADDRESS);
+            int got = (Integer) call(HidD_GetPreparsedData, handle, pp);
+            if (got == 0) return "HidD_GetPreparsedData failed, gle=" + lastError();
+            MemorySegment data = pp.get(ValueLayout.ADDRESS, 0);
+            MemorySegment caps = a.allocate(HIDP_CAPS);
+            int status = (Integer) call(HidP_GetCaps, data, caps);
+            String out;
+            if (status != ERROR_SUCCESS) {
+                out = "HidP_GetCaps failed, status=0x" + Integer.toHexString(status);
+            } else {
+                out = String.format(
+                        "usage=0x%X/0x%X InputReportByteLength=%d OutputReportByteLength=%d FeatureReportByteLength=%d",
+                        u16(caps, CAPS_USAGE), u16(caps, CAPS_USAGE_PAGE),
+                        u16(caps, CAPS_INPUT_BYTES), u16(caps, CAPS_OUTPUT_BYTES),
+                        u16(caps, CAPS_FEATURE_BYTES));
+            }
+            call(HidD_FreePreparsedData, data);
+            return out;
+        } catch (Throwable t) {
+            return "caps unavailable: " + t;
+        }
+    }
+
+    private static int u16(MemorySegment caps, int fieldIndex) {
+        return caps.get(ValueLayout.JAVA_SHORT, fieldIndex * 2L) & 0xFFFF;
     }
 }
