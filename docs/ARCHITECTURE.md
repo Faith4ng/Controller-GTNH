@@ -1,6 +1,6 @@
 # 架构草案
 
-状态：**草案，未评审**。三处依赖实机实验（见 `EXPERIMENTS.md`）的分支未定，标 `TODO(E1/E2/E3)`。
+状态：**已评审（grill-me 2026-09-13）**。依赖实机实验的分支标 `TODO(E1..E4)`，结论回填 `DECISIONS.md` 的 B1–B5。
 
 ## 1. 分层
 
@@ -21,11 +21,13 @@
 |   +----------+------------------------------------------------+
 |              ^                                                |
 |   +----------+------------------------------------------------+
-|   | DeviceBackend (可插拔)                                     |
-|   |  - TritonHidBackend   (hid4java, 裸 HID 0x42)  [SC26 原生] |
-|   |  - XInputBackend      (JNA xinput1_4.dll)      [Xbox 手柄]  |
-|   |  - JInputBackend      (自带 LWJGL2 Controllers) [遗留兜底]   |
-|   |  - SidecarBackend     (localhost UDP)          [逃生舱]     |
+|   | DeviceBackend (可插拔)  ← 接口选择见 §4                    |
+|   |  - PanamaHid/XInput  (JDK22+ FFM, 零依赖)  [主路径]      |
+|   |  - Hid4JavaBackend   (JDK8 回退)          [vanilla 基线] |
+|   |  - XInputBackend     (FFM/JNA xinput1_*)   [Xbox 手柄]    |
+|   |  - JInputBackend     (自带 LWJGL2)   [去留待 E3]         |
+|   |  - FakeBackend       (脚本注入)        [测试接缝 §5.1]   |
+|   |  - SidecarBackend    (localhost UDP)      [逃生舱]       |
 |   +-----------------------------------------------------------+
 |   HapticsEngine (独立 tick 线程, 40ms 重发)                     |
 |   LizardGuard   (3s 心跳关蜥蜴, 仅 Triton)                      |
@@ -70,7 +72,7 @@ LWJGL2/JInput 的 DirectInput 后端有把左右扳机合并成单轴的著名�
 - 启动时探测：Steam 进程是否存在、是否枚举到 `VID_045E&PID_028E` 虚拟设备、Triton vendor 设备是否可见。
 - 冲突守卫：若 Triton vendor backend 活跃，则**忽略**来自虚拟 Xbox / lizard 键鼠的等价输入（至少不能同时驱动移动）。
 - 提供"来源"显示（调试 HUD：每帧显示当前生效 backend + 原始值），这本身也是验收工具。
-- `TODO(E1)`：Steam 运行时能否共存，决定这套守卫是"必要功能"还是"根本不会遇到"。
+- **D1 已定**：一期目标场景是"Steam 未运行"，因此 ConflictGuard 属**防御性实现 + 可关闭**；若 E1 证明可与 Steam 共存，它升为必要功能（B2）。
 
 ### 2.5 线程模型
 
@@ -87,27 +89,60 @@ LWJGL2/JInput 的 DirectInput 后端有把左右扳机合并成单轴的著名�
 
 ```
 src/main/java/.../
-  api/          ControllerState, DeviceBackend, Capabilities, InputSourceId
-  backend/      triton/  (hid4java + TritonProtocol + LizardGuard)
-                xinput/  (JNA)
-                jinput/  (LWJGL2 Controllers, 兜底)
-                sidecar/ (UDP)
-  router/       InputRouter, ConflictGuard, Deadzone, Curve
+  api/          ControllerState(+ playerIndex 预留, N1), DeviceBackend, Capabilities, InputSourceId
+  backend/
+    spi/        BackendSelector  ← 反射选实现；选不到时报明确错误，而不是 ClassNotFound 弹在半路
+    triton/     TritonProtocol   ← **字节布局集中在这一个文件**；+ LizardGuard + Haptics
+    panama/     WindowsHid(setupapi+hid+kernel32), WindowsXInput, LinuxHid(libc+hidraw+ioctl)
+                ↑ JDK22+ 专用，放 META-INF/versions/22/
+    hid4java/   Java 8 回退基线，放根目录
+    fake/       FakeBackend（脚本化 ControllerState 序列）
+    sidecar/    UDP
+  router/       InputRouter, ConflictGuard, Deadzone, Curve, ActionSet
   mc/           MixinGuiScreen, MixinMinecraft, MixinMovementInput, KeyInjector, AnalogMovement
-  ui/           GuiNavigator(虚拟指针), GlyphRenderer(自绘按键提示), RadialMenu, BindScreen
+  ui/           GuiNavigator(虚拟指针), KeyPromptRenderer(自绘提示), RadialMenu(T2), BindScreen(N5 范围)
   haptics/      HapticsEngine, TritonHaptics(输出报告)
-  config/       绑定 schema, 导入导出
+  config/       绑定 schema, 预设布局, 导入导出
   debug/        DebugHud (来源/原始值/帧率)
 ```
 
-## 4. 构建
+**硬约束**：`TritonProtocol`、解析、死区/曲线、`ControllerState` 必须与 backend 实现无关（只依赖 `byte[]` 与抽象帧）——这是"双基线只写一份协议代码"的前提，也是 D5 成立的条件。
 
-- JDK 8 + Gradle 4.4.1 + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack）
+## 4. 构建（双基线，D5 = C）
+
+- **基线 A（vanilla 1.7.10）**：JDK 8 + Gradle 4.4.1 + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack），`--release 8`
+- **基线 B（现代化 1.7.10 / GTNH / lwjgl3ify，JDK 17→25）**：同一份码；Panama 实现放 `META-INF/versions/22/` → **Multi-Release JAR**（Java 8 的 classloader 看不见 `versions/` 自然忽略，22+ 优先取版本化条目）
+- 交付形态：优先**一个 MR-JAR 覆盖两基线**；若 E4 发现 1.7.10 的 mod 类加载器（含 GTNH 那套）不透传 MR-JAR 语义 → 退回双产物
 - Mixin 经 UniMixins
-- 依赖：`net.java.hid4java:hid4java:0.8.0`（需 shade/ relocate JNA 吗？→ `TODO`：1.7.10 环境里 JNA 版本可能与 LWJGL/其他 mod 冲突，hid4java 依赖 JNA 5.x，需实测与 GTNH 大包共存）
-- ⚠️ GTNH 目标平台已可用 lwjgl3ify（LWJGL 3.3.1 + Java 21）→ 是否以"1.7.10 vanilla Forge"为基线、把 GTNH 作为下游集成目标，属产品决策（见 `DECISIONS.md` D5）。
+- 依赖：**主路径零依赖**（FFM 直接打系统 API，不带任何原生二进制）→ 消灭 R6（JNA 与 GTNH 包内其他 JNA 用户的冲突）与 32/64 位打包问题；仅 Java 8 回退路带 `hid4java:0.8.0`（MIT，单 jar 内含 32/64 位原生库）
+- Xbox 手柄：Windows 上是 XInput-only → 走 FFM 调 `xinput1_4.dll`（或回退基线上的 JNA），**不要依赖 JInput/DirectInput**（待 E3 裁决）
 
-## 5. 参考实现优先级
+> ⚠️ Windows `ReadFile` 不返回 Report ID 首字节，Linux `hidraw` read 会带——两套 backend 必须在一个共享层里把差异抹平（详见 `PROTOCOL.md` §6）。
+
+## 5. 测试接缝与验收（D7 = 甲）
+
+### 5.1 逻辑层（CI 全自动，**不启 MC**）
+
+`FakeBackend` 接收脚本化 `ControllerState` 序列，断言：
+
+- 死区内（|v| < threshold）输出严格 `0.0`
+- 左摇杆 45° 时模拟量结果**不是** ±1/0 的组合（证明走的是 B 类注入而非 A 类按键）
+- 虚拟光标坐标 → `slotUnderMouse` 解析到期望 slot index
+- 设备拔出 → `unPressAllKeys()` 被调用，且下一帧所有 KeyBinding 为释放态
+- LizardGuard（3s）与 haptics（40ms）节奏可用假时钟驱动验证
+- `TritonProtocol` 的 0x42 解析：对录制的真实帧做快照断言（报告长度/ID 漂移即失败 → R2 的早期预警）
+
+### 5.2 集成层（人工清单，**双基线各跑一次**）
+
+1. 左摇杆→平地连续角度移动（非 8 向）
+2. 右摇杆→视角，幅度单调；松手即停无漂移
+3. 箱子 GUI：虚拟光标到 slot → 按键捾起/放下生效
+4. 按钮类 GUI（"Done" / 创造标签页）可点
+5. 热插拔：拔插后 3s 内恢复，无卡键
+6. 禁用 mod / 关闭配置后，键鼠行为与原版一致（无残留注入）
+7. （仅记录不设门槛）HID 帧→玩家位移的端到端延迟基线值
+
+## 6. 参考实现优先级
 
 1. `MrCrayfish/Controllable`（MIT）— 架构蓝本：SDL2 枚举、虚拟指针、径向菜单、服务端关模拟移动。
 2. `ElSublimePeluca/GamepadCompanionVS` — GUI 虚拟指针 + 12 槽径向菜单 + Ctrl/Shift 修饰切换的具体做法。

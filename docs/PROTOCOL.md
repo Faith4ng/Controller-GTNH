@@ -61,7 +61,20 @@
 
 > SDL 触控板 PR 作者的实测原话：**"It works fine when steam isn't running."** —— 即"无 Steam"是当前唯一被验证过的基线。
 
-## 6. Steamworks `ISteamInput` 的能力边界
+## 6. 平台读取差异（写 backend 前必读）
+
+| | Windows | Linux (`/dev/hidraw`) |
+|---|---|---|
+| `ReadFile` / `read()` 返回的 input report | **不带 Report ID 首字节**（集合特定句柄已隐含 ID） | **带 Report ID 首字节** |
+| `HidD_SetFeature` / `HIDIOCSFEATURE` 缓冲区 | 首字节必须是 Report ID | 同左 |
+| 长度语义 | 报告长度 = 描述符里的 report length（**不含** ID 字节） | 含 ID 字节 |
+
+- 这是 hidapi 在底层抹平的差异；我们走 FFM 直调系统 API 就**必须自己在 `TritonProtocol` 里抹平**，否则会出现"Windows 上解出的字段整体错位一格"这种最难查的 bug。
+- SDL 的 steam common 代码（`src/joystick/hidapi/steam/controller_common.c`）里有按 `input_report_size` 判断是否补 ID 的处理 → 抄它的分支条件，别自己发明。
+- hidapi 历史坑备查：#328（Windows 无编号设备 feature report 少 1 字节，#334 修复）、signal11#348（Win8-10 "Incorrect function"）、#750。
+- **E2 的必验项**：两平台各录一帧原始字节，对比偏移量。若两平台都带 ID，则上面这行表要改正——以实测为准。
+
+## 7. Steamworks `ISteamInput`
 
 - 有：`GetAnalogActionData`（鼠标类 action 返回像素 delta）、`GetDigitalActionData`、`Get*ActionOrigins`、`GetGlyph{PNG,SVG}ForActionOrigin` / `GetStringForActionOrigin`、`GetMotionData`（原始 IMU：±2g、±2000°/s、四元数）、`TriggerVibration` / `TriggerVibrationExtended` / `TriggerSimpleHapticEvent`、`SetLEDColor`、`GetInputTypeForHandle` → `k_ESteamInputType_SteamController2026`。
 - **没有：触控板原始坐标**。API 只给 action 化后的值。
@@ -70,7 +83,7 @@
 - `TriggerSimpleHapticEvent` / `SetLEDColor` 的文档仍写"仅 VSC（2015）支持"，对 SC26 是否生效**无官方确认**。
 - **非 Steam 应用（以快捷方式加入 Steam 的 MC，appid 0）能否初始化 Steamworks 拿 glyph/触觉，官方不背书**；只有 `-forcecontrollerappid` / `steam://forceinputappid` 这类调试用途 → 列为实验项。
 
-## 7. 硬件构成（规格背景）
+## 8. 硬件构成（规格背景）
 
 双触控板（Steam Deck 同款风格、内倾约 15°、压力感应，专用触控板 IC "Olympus"）+ 实体四向十字键 + 2× TMR 磁摇杆（带电容触摸）+ 2× 霍尔扳机 + 2× 肩键 + 4× 背键 + 2× 电容握持传感器 + 6 轴 IMU（ST LSM6DSV16X，片上四元数融合）+ 4× LRA + RGB LED，**无屏幕**。可拆卸锂电池 8.39Wh，约 35 小时。
 2025-11-12 随 Steam Machine / Steam Frame 公布；**2026-05-04 发售，$99**（首发 2 小时售罄，预约排至 2027）；Steam Machine / Frame 因元器件与内存涨价推迟，截至 2026-09 仍无日期。

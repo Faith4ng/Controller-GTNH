@@ -1,24 +1,29 @@
 # 风险登记册
 
+状态更新于 2026-09-13（grill-me 决议后）。
+
 | ID | 风险 | 严重度 | 可能性 | 缓解 | 状态 |
 |---|---|---|---|---|---|
-| R1 | **Steam 独占设备** → 差异化能力（触控板原始坐标/IMU/触觉）与"Deck 游戏模式 + Steam 浮层"互斥，目标场景被堵死 | 高 | 中 | E1 实测；准备 SidecarBackend 逃生舱；必要时把产品定位降为"通用 gamepad mod + 无 Steam 增强模式" | **未决，E1 裁决** |
-| R2 | **协议是逆向的**：0x42 布局 / feature report 语义来自 SDL 与社区逆向，非 Valve 规范；固件更新可静默改变行为（已有先例：`ValveSoftware/steam-for-linux#13251` —— 固件更新后 SC26 在游戏里失效） | 高 | 高 | 以 SDL 上游为唯一事实源并跟随；协议层做成单文件 `TritonProtocol`，字段解码加校验与降级；DebugHud 暴露原始报告便于自诊；CI 加"report 长度/ID 断言" | 常态管理 |
-| R3 | Lizard Mode 8 秒看门狗 / 心跳线程失稳 → 游戏中突然变回鼠标，输入"消失" | 中 | 中 | 3s 心跳（对齐 SDL）+ 读循环 5s 无数据即重发 lizard-off + 明确的用户可见状态指示 | 设计已含 |
-| R4 | **jInput 看不到 XInput-only 设备**（Steam Input 虚拟手柄、Xbox 手柄本体都可能枚举为空） → 零依赖 MVP 假设落空 | 中-高 | 中 | E3 裁决；失败则 XInputBackend(JNA) 由"可选"升为"必做"，代价 +1 周与三平台打包 | 未决，E3 |
-| R5 | 双输入冲突：SC26 同时以 lizard 键鼠/虚拟手柄 + 我们的 vendor backend 进入 MC | 中 | 高（若 R1 判共存） | `ConflictGuard`；默认只信任一个来源；提供"来源"调试视图 | 设计已含 |
-| R6 | hid4java 携带的 JNA 5.x 与 GTNH 大包内其他 mod 的 JNA 冲突 / 类加载器问题 | 中 | 中 | 评估 shade + relocate；在 GTNH 环境实测共存 | 待测 |
-| R7 | Java 8 与现代化基线的分裂：GTNH 主线已跑 LWJGL3 + Java 21（lwjgl3ify），而 vanilla 1.7.10 Forge 是 Java 8 | 中 | 高 | 决策 D5：以 Java 8 为最低基线编译（Java 21 向后兼容运行），避免分裂两条码 | 未决 |
-| R8 | 非 Steam appid 下 Steamworks 初始化不被官方支持 → glyph / action set 自动切换这条价值拿不到 | 中 | 中 | 降级为自绘按键提示（不依赖 Steamworks）；T4 列为可选 | 未决，附带项 |
+| R1 | **Steam 独占设备** → 差异化能力（触控板原始坐标/IMU/触觉）与"Deck 游戏模式 + Steam 浮层"互斥 | 高 | 中 | **D1 已降级**：Deck 游戏模式列为 Non-Goal（N8），一期目标场景一律"Steam 未运行"；E1 仍要做（若共存成立则把它升格回 goals），但**不阻塞 E2 开工**；SidecarBackend 作为逃生舱保留 | 降级，待 E1 |
+| R2 | **协议是逆向的**：0x42 布局 / feature report 语义来自 SDL 与社区逆向，非 Valve 规范；固件更新可静默改变行为（已有先例：`ValveSoftware/steam-for-linux#13251` —— 固件更新后 SC26 在游戏里失效） | 高 | 高 | 以 SDL 上游为唯一事实源并跟随；协议层做成单文件 `TritonProtocol`；E2 录制真实帧 → **快照单测**（报告长度/ID 漂移即 CI 失败，见 ARCHITECTURE §5.1）；DebugHud 暴露原始报告便于自诊 | 常态管理 |
+| R3 | Lizard Mode 8 秒看门狗 / 心跳线程失稳 → 游戏中突然变回鼠标，输入"消失" | 中 | 中 | 3s 心跳（对齐 SDL）+ 读循环 5s 无数据即重发 lizard-off + 用户可见状态指示 | 设计已含 |
+| R4 | **jInput 看不到 XInput-only 设备**（Steam Input 虚拟手柄、Xbox 手柄本体都可能枚举为空） | 中-高 | 中 | E3 裁决；**已不致命**：Xbox 手柄改走 FFM 直调 `xinput1_4.dll`，不把宝押在 JInput 上 | 待 E3 |
+| R5 | 双输入冲突：SC26 同时以 lizard 键鼠/虚拟手柄 + 我们的 vendor backend 进入 MC | 中 | 高（若 R1 判共存） | `ConflictGuard`（D1 后为防御性实现 + 可关闭）；默认只信任一个来源；DebugHud 显示来源 | 设计已含 |
+| R6 | hid4java 携带的 JNA 5.x 与 GTNH 大包内其他 mod 的 JNA 冲突 / 类加载器问题 | 中 | 中 | **主路径已消除**：Panama FFM 零第三方库、零原生二进制分发。仅 Java 8 回退基线需要实测共存（E2 附带项） | 已绕过（降级） |
+| R7 | 基线分裂：vanilla 1.7.10 = Java 8 + LWJGL2，GTNH = Java 25 + LWJGL3 | 中 | 高 | **D5 = (C) 双基线 + MR-JAR**（一个产物）；协议层与 backend 传输层严格解耦，共享约 80% 代码 | 已决，形态待 E4 |
+| R15 | **Panama FFM 只在 JDK 22+ 定稿**（21 为 preview、17 无）→ "现代化 1.7.10"若停在 17 就用不到主路径 | 中 | 高（确定性约束） | MR-JAR 的 `versions/22/` 天然对应：JDK 8–21 自动落 hid4java 回退，22+ 用 FFM；启动日志打印实际选中的 backend | 设计已含，待 E4 |
+| R8 | 非 Steam appid 下 Steamworks 初始化不被官方支持 → glyph / action set 自动切换这条价值拿不到 | 中 | 中 | **N7 已决**：一期用自绘按键提示，不依赖 Steamworks；T4 列为可选 | 已降级 |
 | R9 | 触觉/LED 在 SC26 上的 Steamworks 路径无官方确认（文档仍写仅 VSC 支持） | 低-中 | 中 | 走裸 HID 输出报告（SDL 已证）；LED 直接放弃 | 已缓解 |
-| R10 | 模拟量移动在联机可能触发反作弊 → 服务器/ UHC 场景不可用 | 中 | 中 | 抄 Controllable 先例：服务端可配置自动关 B 类注入，仅留 A 类按键 | 设计已含 |
-| R11 | 需求侧单一：1.7.10 实际活跃用户几乎只有 GTNH 一圈（其他列举的包属 1.5/1.8 世代） | 中 | 高 | 决策 D4：是否把通用 gamepad mod 作为对外主打（受众从"SC26 玩家"扩到"所有 1.7.10 手柄玩家"） | 未决 |
-| R12 | macOS 完全未取证（hid4java 支持 macOS，但 Triton 在 mac 上的枚举/权限未验证） | 低 | 中 | 首发只承诺 Windows + Linux，macOS 标注"未支持/未验证" | 决策 D6 |
-| R13 | 老工具链的持续可用性（FG 上游已坏，靠 GTNH fork；老 maven 资源/ assets 下载） | 低 | 中 | 锁死 Gradle 4.4.1 + GTNH FG fork + 首次构建后固化缓存；必要时提供 fat 构建说明 | 已缓解 |
-| R14 | Wayland/XWayland：1.7.10 的 LWJGL2 无 Wayland 后端；lwjgl3ify 自身仍有鼠标 warp bug（#215/#341） | 低 | 中 | 我们的 GUI 虚拟指针在 Java 层实现，不依赖 OS 绝对指针注入（相对优势，写进文档） | 已缓解 |
+| R10 | 模拟量移动在联机可能触发反作弊 → 服务器/UHC 场景不可用 | 中 | 中 | 抄 Controllable 先例：服务端可配置自动关 B 类注入，仅留 A 类按键 | 设计已含 |
+| R11 | 需求侧单一：1.7.10 实际活跃用户几乎只有 GTNH 一圈（其他列举的包属 1.5/1.8 世代） | 中 | 高 | **D1 已定**：发布意图面向全体 1.7.10 手柄玩家（Xbox 手柄用户占多数，SC26 是差异化而非主体）；GTNH 列为必测环境 | 已缓解 |
+| R12 | macOS 完全未取证 | 低 | 中 | **N2 已决：不支持/未验证**，README 明写 | 已关闭 |
+| R13 | 老工具链的持续可用性（FG 上游已坏，靠 GTNH fork；老 maven 资源/assets 下载） | 低 | 中 | 锁死 Gradle 4.4.1 + GTNH FG fork + 首次构建后固化缓存；**D7 选择不在 CI 里真起 MC**，正面绕开这个坑 | 已缓解 |
+| R14 | Wayland/XWayland：1.7.10 的 LWJGL2 无 Wayland 后端；lwjgl3ify 自身仍有鼠标 warp bug（#215/#341） | 低 | 中 | GUI 虚拟指针在 Java 层实现，不依赖 OS 绝对指针注入（相对优势，已写进 README） | 已缓解 |
+| R16 | **MR-JAR 语义不被 1.7.10 的 mod 类加载器透传**（LaunchClassLoader / GTNH 改造版；dev 目录形态与 jar 形态行为可能不一致） | 中 | 中 | E4 专门验证；失败则退回双产物，mod 页面写清系统要求 | 待 E4 |
 
 ## 已排除的伪风险
 
-- "Java 里读不了 vendor/feature report" → hid4java 0.8.0 原生支持，单 jar 双位数打包（E2 待实机确认，但文档层面已闭环）。
+- "Java 里读不了 vendor/feature report" → 两条路都通：Panama FFM 直调 `hid.dll`/`hidraw`（Java 22+），或 hid4java 0.8.0（Java 8，feature report 原生支持，单 jar 双位数打包）。E2 待实机确认，文档层面已闭环。
 - "1.7.10 没有 Mixin" → UniMixins 官方支持 1.7.10。
 - "GUI 导航需要伪造 OS 鼠标事件" → 不需要，直接调 `GuiScreen` 方法。
+- "选 Panama 才能用 SDL3" → 不成立：**SDL3 没有任何 Java 绑定**（libsdl4j 是 SDL2，且 SDL2 无 Triton 驱动）。放宽基线买到的是 FFM 的零依赖，不是 SDL。
