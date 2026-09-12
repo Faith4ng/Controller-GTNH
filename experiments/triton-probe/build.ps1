@@ -4,12 +4,21 @@
 #   .\build.ps1 run        build + --selftest (no hardware)
 #   .\build.ps1 list       build + list 28DE devices
 #   .\build.ps1 probe -Seconds 20 -Raw
+#   .\build.ps1 probe -Imu -Print state -RawLimit 0
+#   .\build.ps1 probe -RumbleDemo          # 5x2s: silence / low-freq / high-freq / both / stop
+#   .\build.ps1 probe -Rumble 40000,0      # one shot, left(field)=low freq, right=high freq
 param(
     [ValidateSet('build','run','list','probe')] [string]$Cmd = 'build',
     [int]$Seconds = 20,
     [switch]$Raw,
     [switch]$Imu,
-    [string]$Transport = 'panama'
+    [string]$Transport = 'panama',
+    [switch]$RumbleDemo,
+    [string]$Rumble = '',
+    [switch]$NoLizardOff,
+    [int]$RawLimit = -1,
+    [string]$Print = '',
+    [string]$Path = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -76,11 +85,18 @@ switch ($Cmd) {
     'run'   { & java -cp "triton-probe.jar;$lib\*" controllergtnh.probe.Probe --selftest; exit $LASTEXITCODE }
     'list'  { & java '--enable-native-access=ALL-UNNAMED' -cp "triton-probe.jar;$lib\*" controllergtnh.probe.Probe --list }
     'probe' {
-        $args = @('--enable-native-access=ALL-UNNAMED', '-cp', "triton-probe.jar;$lib\*",
-                  'controllergtnh.probe.Probe',
-                  "--transport=$Transport", "--seconds=$Seconds")
-        if ($Raw)  { $args += '--raw' }
-        if ($Imu)  { $args += '--imu' }
-        & java @args
+        # NB: do not name this $args -- that is a PowerShell automatic variable.
+        $javaArgs = @('--enable-native-access=ALL-UNNAMED', '-cp', "triton-probe.jar;$lib\*",
+                       'controllergtnh.probe.Probe',
+                       "--transport=$Transport", "--seconds=$Seconds")
+        if ($Raw)         { $javaArgs += '--raw' }
+        if ($Imu)         { $javaArgs += '--imu' }
+        if ($NoLizardOff) { $javaArgs += '--no-lizard-off' }
+        if ($RumbleDemo)  { $javaArgs += '--rumble-demo' }
+        if ($Rumble)      { $javaArgs += "--rumble=$Rumble" }
+        if ($RawLimit -ge 0) { $javaArgs += "--raw-limit=$RawLimit" }
+        if ($Print)       { $javaArgs += "--print=$Print" }
+        if ($Path)        { $javaArgs += "--path=$Path" }
+        & java @javaArgs
     }
 }
