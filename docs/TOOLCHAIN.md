@@ -161,3 +161,14 @@ java -version                       # 期望 25.x（daemon 需要 25）
 另：`Build script update from 2.0.20 to 2.0.29 available!` —— 这是 `UpdaterModule` 的正常提示。
 **当前不动它**：等 T1 逻辑层稳定后再单独一次 commit 跑 `./gradlew updateBuildScript`，
 免得把"工具链变更"和"代码变更"混在一次改动里排查。
+
+### 产物名会随 git 状态变（我在这儿差点读了一个过期 jar）
+
+| 仓库状态 | 产物名 |
+|---|---|
+| 只有 tag `v0.0.1`、无新 commit | `controllergtnh-v0.0.1.jar` |
+| tag 之后有 1 个 commit 且工作区脏 | `controllergtnh-v0.0.1-master.1+a7682b97e1-dirty.jar` |
+
+`build/libs/` **不会清掉旧名字**，所以 `ls build/libs` 会同时看到两代产物。核对内容前一定先按
+**当前 version 串**去 unzip 对应那个，否则会像我第一次那样验到过期 jar 里根本没有新类。
+（`dirty` 后缀 = 有未提交改动；commit 之后会消失。）
