@@ -99,18 +99,38 @@
 
 > SDL 触控板 PR 作者的实测原话：**"It works fine when steam isn't running."** —— 即"无 Steam"是当前唯一被验证过的基线。
 
-## 6. 平台读取差异（写 backend 前必读）
+## 6. 平台读取差异（**已实测修正，2026-09-13**）
 
-| | Windows | Linux (`/dev/hidraw`) |
-|---|---|---|
-| `ReadFile` / `read()` 返回的 input report | **不带 Report ID 首字节**（集合特定句柄已隐含 ID） | **带 Report ID 首字节** |
-| `HidD_SetFeature` / `HIDIOCSFEATURE` 缓冲区 | 首字节必须是 Report ID | 同左 |
-| 长度语义 | 报告长度 = 描述符里的 report length（**不含** ID 字节） | 含 ID 字节 |
+原先这一节写的是"Windows 的 `ReadFile` 不带 Report ID 首字节"。
+**实测证伪**：本设备在 Windows 上 `present-in-stream=4264 / stripped-by-OS=0`（三轮一致）——
+id 首字节**带着**。社区那条"经验"的适用条件是"该 top-level collection 只有一个 input report id"，
+而 Triton 的 vendor 集合有多个（`0x42/0x43/0x44/0x45/0x47/0x79/0x7B`），所以不满足。
 
-- 这是 hidapi 在底层抹平的差异；我们走 FFM 直调系统 API 就**必须自己在 `TritonProtocol` 里抹平**，否则会出现"Windows 上解出的字段整体错位一格"这种最难查的 bug。
-- SDL 的 steam common 代码（`src/joystick/hidapi/steam/controller_common.c`）里有按 `input_report_size` 判断是否补 ID 的处理 → 抄它的分支条件，别自己发明。
-- hidapi 历史坑备查：#328（Windows 无编号设备 feature report 少 1 字节，#334 修复）、signal11#348（Win8-10 "Incorrect function"）、#750。
-- **E2 的必验项**：两平台各录一帧原始字节，对比偏移量。若两平台都带 ID，则上面这行表要改正——以实测为准。
+真正的平台差异是**另一件事：补齐**。
+
+| | Windows | Linux (`/dev/hidraw`) | 实测依据 |
+|---|---|---|---|
+| input report 首字节 | **带 Report ID** | 带 Report ID | Win: `stripped=0`；Linux 侧 hidraw 语义 |
+| 短报告的长度 | **补齐到 `InputReportByteLength`**（本设备 = `0x42` 的 54），尾部全 0 | 报告的**真实长度**（短报告就是短的） | 同一 `0x7B` 我们读到 54 B，第三方基线读到 13 B |
+| `HidD_SetFeature` / `HIDIOCSFEATURE` 缓冲区 | 首字节 = Report ID，长度含该字节 | 同左 | 实测 `HidD_SetFeature` 64 B 成功 |
+| 输出报告缓冲区 | 按 `OutputReportByteLength`(**64**) 发；我们只递 10 B，`WriteFile` 回报 `64` | 真实长度 | `--rumble` 的 `rc=64` |
+
+由此得出两条 **backend 硬约束**：
+
+1. **不准用长度判断报告类型**。只能 `id → 该 id 的最小必需长度`，按 id 语义解析、**忽略尾部**。
+   否则 Linux 上能跑、Windows 上一堆幻影帧（或反之）。
+2. **不准臆造/回填 Report ID**。看到不认识的首字节就当作未知报告丢弃。
+   我们在这儿真踩过：把上次的 `0x42` 补到前面并右移一字节，造出一批 `seq` 恒为 123、
+   gyro 上千 dps 的假帧；`stripped-by-OS` 与 `seq jump` 恰为 **2:1** 才把它揪出来
+   （`findings-E2.md` §三.2）。唯一该回填的场景是平台**确实**剥 id（本设备不是）。
+
+- 早期推论"`0x42` 一定是 45 字节 NoQuat"也被实测推翻：线上是 **`TritonMTUFull_t`，54 字节含 id**。
+  上游 SDL 用 `r >= 1 + sizeof(TritonMTUNoQuat_t)` 作**最小长度门槛**、把尾部四元数丢掉 —— 它比 us 落后。
+- 另有一条**尚未定因**：Windows 既然会补齐到 54，为何仍出现过一次 `len=108`（正好两帧）？
+  拆帧逻辑对两种解释都无害，先保留，注释里标明原因未定。
+- hidapi 历史坑备查：#328（Windows **无编号**设备 feature report 少 1 字节，#334 修复）、
+  signal11#348（Win8-10 "Incorrect function"）、#750。本设备用**编号** feature report（id `0x01`/64 B），
+  天然避开 #328。
 
 ## 7. Steamworks `ISteamInput`
 

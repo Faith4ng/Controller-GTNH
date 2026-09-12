@@ -31,3 +31,10 @@
 - "GUI 导航需要伪造 OS 鼠标事件" → 不需要，直接调 `GuiScreen` 方法。
 - "选 Panama 才能用 SDL3" → 不成立：**SDL3 没有任何 Java 绑定**（libsdl4j 是 SDL2，且 SDL2 无 Triton 驱动）。放宽基线买到的是 FFM 的零依赖，不是 SDL。
 - "FFM 可以编译期直写然后由 Jabel/JVM Downgrader 降级" → 不成立（两者都不提供 `java.lang.foreign`），所以一开始就按"零编译期引用 + 嵌套 jar"设计，而不是先写错再返工。
+
+**R2 更新（2026-09-13，实测 + 上游定名）**：Triton 协议仍在动 —— 上游 `enum ETritonReportIDTypes`
+2025-11-12 才引入，之后**已两次增补**（`0x45` BLE、`0x47` 带时间戳状态报告，后者 2026-05-28 入主干），
+而我们实测到的 `0x44`/`0x7B` **上游根本没有**（其 switch 会静默丢弃）。→ 反证"以 SDL 为唯一权威"
+不足以覆盖现场固件：**协议真相必须来自设备本身**（运行时按 id 探测 + 未知 id 容错），
+`PROTOCOL.md` 只作先验。已把"未知 id 丢弃、不按长度判型、不臆造 id"写进 backend 硬约束。
+新增第三方线索源：`CouchTurtle/sc2-research`、`safijari/openpuck`（Puck 固件复刻，`0x7B` 链路状态/RSSI）。
