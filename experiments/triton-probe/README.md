@@ -56,6 +56,13 @@ the FFM classes. On the current machine pass A compiles fine with JDK 25's `java
 
 ## Run on Windows (this is where E2 actually gets answered)
 
+WSL cannot see the USB device, and PowerShell is unreliable on `\\wsl.localhost` paths, so
+run from a real Windows directory. The tree is copied to `C:\Temp\triton-probe` by:
+
+```bash
+mkdir -p /mnt/c/Temp/triton-probe && cp -r src build.ps1 README.md /mnt/c/Temp/triton-probe/
+```
+
 ```powershell
 cd <repo>\experiments\triton-probe
 java --enable-native-access=ALL-UNNAMED -jar triton-probe.jar --list
@@ -66,8 +73,11 @@ java --enable-native-access=ALL-UNNAMED -jar triton-probe.jar --rumble=40000 --s
 java --enable-native-access=ALL-UNNAMED -jar triton-probe.jar --transport=hid4java --seconds=20
 ```
 
-Before running: **close Steam** (the E2 baseline is "Steam not running"; whether it can
-coexist is E1).
+Before running: **close Steam completely** (tray -> Exit, not just close the window). The E2
+baseline is "Steam not running"; whether it can coexist is E1.
+
+Flags: `--raw` dumps only the first 20 reports (`--raw-limit=N` to change) -- at ~250Hz a
+full raw dump would bury everything else.
 
 ## What E2 needs to tell us
 

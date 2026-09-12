@@ -15,11 +15,14 @@ import java.util.List;
  *   --rumble=LEFT[,RIGHT]      send a haptic rumble report (0..65535)
  *   --print=all|state|events   output verbosity (default events)
  *   --no-lizard-off            do not disable lizard mode (to observe the default)
- *   --raw                      hex dump every report
+ *   --raw                      hex dump the first frames (see --raw-limit)
+ *   --raw-limit=N              how many frames --raw dumps (default 20)
  *   --selftest                 offline protocol checks, no hardware needed
  * </pre>
  */
 public final class Probe {
+
+    private static int rawLimit = 20;
 
     public static void main(String[] args) throws Exception {
         List<String> list = new ArrayList<String>();
@@ -34,6 +37,7 @@ public final class Probe {
         boolean wantImu = list.contains("--imu");
         boolean noLizardOff = list.contains("--no-lizard-off");
         boolean verboseRaw = list.contains("--raw");
+        rawLimit = Integer.parseInt(opt(list, "--raw-limit", String.valueOf(rawLimit)));
         String printMode = opt(list, "--print", "events");
         String rumble = opt(list, "--rumble", null);
 
@@ -95,7 +99,14 @@ public final class Probe {
                     Frame f = Triton.parse(buf, n);
                     stats.count(f);
                     if (f == null) continue;
-                    if (vRaw) System.out.println("  raw " + Triton.firstBytes(buf, n, Math.min(n, 64)));
+                    // Only dump the first RAW_LIMIT frames: at ~250Hz a full --raw run
+                    // would bury the useful lines under thousands of hex dumps.
+                    if (vRaw && stats.total <= rawLimit) {
+                        System.out.println("  raw len=" + n + " " + Triton.firstBytes(buf, n, n));
+                    } else if (vRaw && stats.total == rawLimit + 1) {
+                        System.out.println("  raw: (first " + rawLimit
+                                + " frames only; raise with --raw-limit=N)");
+                    }
                     if (shouldPrint(f, pMode, stats)) System.out.println(f.summary());
                 }
             }
