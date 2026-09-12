@@ -133,6 +133,21 @@ GTNH 实例做对照。
 
 `PROTOCOL.md`（实测字段/帧率/平台差异）、`ARCHITECTURE.md`（backend 优先级、JInputBackend 去留、ConflictGuard 是否必要）、`DECISIONS.md`（B1–B6 落定）。
 
+## E4 状态更新：**升回必做**
+
+原判断（"hid4java + `shadowImplementation` 很便宜，所以 E4 可降级为优化"）**已被 `ShadowModule.java`
+主源否证**：默认 auto-relocation 会连传递依赖的 JNA 一起改名，而 JNA 改了名就死。详见
+`docs/DECISIONS.md` 十七与 `docs/TOOLCHAIN.md` 九。E4 现在是发布件的正解，不再是可选优化。
+
+## E7（新增，阻塞"嵌套 loader 解决 JNA 冲突"这句话）：两份 JNA 同进程
+
+判据（最小可执行）：
+1. 两个 child-first `URLClassLoader`，各带一份**不同版本**的 JNA + 一份 hid4java
+2. 两边都调 `HidServices.getDevices()` 并断言返回非异常
+3. 记录：谁先 `System.load` 了 `jnidispatch`、JNA 的 `jna.loaded` 属性、以及版本不一致时报错的原文
+4. 通过 → README 可以写"与整合包内其他 JNA 并存"；失败 → 我们只能承诺"整包一份 JNA"，并把
+   版本下限写进安装要求
+
 ## E6（可选，未排期）：`0x44` 的同进程开/关判据
 
 先要清掉一个矛盾记录（§9.2 最后一条）：Windows 侧两份日志的 `0x44` 计数互相打架，判据是

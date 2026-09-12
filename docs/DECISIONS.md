@@ -152,3 +152,42 @@
 
 反向代价，说清楚：走公开 API 就**拿不到模拟量**，摇杆轻推只能是"走/不走"两档；
 这属于产品手感问题，不是能力问题，等 B/C 方案一起做。
+
+## 十七、传输层打包：JNA 不可重定位 ⇒ 嵌套 jar 从"优化"升回"正解"
+
+### 前提（都已一手取证）
+
+| 约束 | 事实 |
+|---|---|
+| Java 8 基线要有能用的人机传输 | hid4java 0.8.0（E2 实测跑通，与 Panama 结果逐项一致）——但它**依赖 JNA** |
+| JNA 不能改名 | JNI 符号 `Java_com_sun_jna_Native_*` + `FindClass` 字面量 + `"/com/sun/jna/"` 资源路径字面量（§TOOLCHAIN 九，三条主源） |
+| GTNH 的 `shadowImplementation` 默认就是改名 | `ShadowModule.java`：`relocateShadowedDependencies`/`minimizeShadowedDependencies` 默认 true |
+| Panama FFM 进不了主源集 | jabel 把编译钉在 JDK 17，`java.lang.foreign` 不存在（E4 前提） |
+| 重定位关不掉得干净 | 可以 `relocateShadowedDependencies=false`，但那是**全局**开关，会把我们自己该隔离的东西也暴露出去 |
+
+### 结论
+
+**嵌套 jar + 私有 child-first `URLClassLoader`** 是唯一同时满足两条的机制：
+
+1. **不改名**就能带自己的 hid4java+JNA（类层面与整合包隔离，JNI 符号仍然对得上）；
+2. 主源集零 FFM 引用的前提下带 Panama 后端（D5 不变）；
+3. 一个机制装两种传输：`transport-hid4java.jar`（JNA，Java 8+）与 `transport-panama.jar`（JDK 22+），
+   运行时按 `java.specification.version` 选。
+
+于是 **E4 不再是"可选优化"，而是发布件的正解**；`shadowImplementation` 那条便宜路被取证否证。
+
+### 但有一件事嵌套 loader 救不了，必须先实测再依赖
+
+`System.load` 是**进程全局**的：一个 JVM 里只有一份真正生效的 `jnidispatch`。JNA 自己也承认这点
+（"Not a problem if already loaded in another class loader… we can't distinguish the difference"）。
+所以两个类加载器各带一份 JNA 时，第二份的 `initIDs` 是对着**先加载的那个 native 库**跑的。
+版本一致则无事，不一致就是 JNA 那句响亮的 `There is an incompatible JNA native library installed`。
+
+> **E7（新增，必须先做）**：一个最小实验——同进程放两份不同版本 JNA、各自私有 loader，验证
+> `HidServices.getDevices()` 能否同时工作。**在 E7 出结果前，"嵌套 loader 解决 JNA 冲突"这句话
+> 不许写进 README 或 issue 回复。**
+
+### 顺带一条时间炸弹
+
+lwjgl3ify 路线上若真跑到 JDK 24+，JEP 472 之后需要 `--enable-native-access=com.sun.jna`
+（Forge 论坛有实例）。v1 不碰，但**装包文档里要留一句**。

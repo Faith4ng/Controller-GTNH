@@ -173,19 +173,42 @@ java -version                       # 期望 25.x（daemon 需要 25）
 **当前 version 串**去 unzip 对应那个，否则会像我第一次那样验到过期 jar 里根本没有新类。
 （`dirty` 后缀 = 有未提交改动；commit 之后会消失。）
 
-## 九、`shadowImplementation`：R6（JNA 冲突）的现成出口
+## 九、`shadowImplementation` 对 JNA 是**陷阱**，不是出口（我上一条判断作废）
 
-`dependencies.gradle` 的注释里有一条我之前没读到：
+`dependencies.gradle` 注释里那句"the dependency is included in your jar under a renamed package
+name"看着像 R6（整合包 JNA 冲突）的现成答案。**读了 GTNHGradle 的 `ShadowModule.java` 主源之后
+判定相反**：
 
-> `shadowImplementation("g:n:v:c")`: effectively the same as API, but **the dependency is included
-> in your jar under a renamed package name**
+```java
+if (configuration.minimizeShadowedDependencies) { sj.minimize(); }          // 默认 true
+if (configuration.relocateShadowedDependencies) {                            // 默认 true
+    sj.getRelocationPrefix().set(configuration.modGroup + ".shadow");
+    sj.getEnableAutoRelocation().set(true);                                  // 连传递依赖一起改名
+}
+```
 
-也就是说 GTNH 约定插件自带**重定位打包**，hid4java 不必以裸 `com.sun.jna` 名字进包，理论上可与
-整合包里别人的 JNA 并存。**这比嵌套 jar 便宜得多**，所以 E4 的紧迫性进一步下降。
+而 JNA **不能改名**：它的 JNI 符号是 `Java_com_sun_jna_Native_*`，`JNI_OnLoad` 里还有
+`FindClass("com/sun/jna/Pointer")` 这类硬编码字面量；资源路径同样是
+`"/com/sun/jna/" + Platform.RESOURCE_PREFIX + "/" + mappedName` 的字符串常量。三条主源：
 
-悬着的真问题（未验证，别当结论用）：**JNA 的 JNI 符号名是按类全名绑定的**，重定位包名有可能把
-`native` 方法绑定打断；而 JNA 抽资源用的 `"/com/sun/jna/<platform>/"` 是硬编码字符串，
-若资源路径不被重命名反而可能照常工作。**这必须实测，不能推理**。
+- JNA issue **#679**（2016，至今未修的功能请求）：shadow **不重定位可用，重定位即
+  `UnsatisfiedLinkError: a.com.sun.jna.Native.sizeof(I)I`
+  <https://github.com/java-native-access/jna/issues/679>
+- Apache Submarine **SUBMARINE-487**：`readelf` 证明 `libjnidispatch.so` 里就是
+  `Java_com_sun_jna_Native_getNativeVersion` <https://issues.apache.org/jira/browse/SUBMARINE-487>
+- 两个 2025 年的 Minecraft mod 实战翻车（Forge 1.8.9 / OSHI 讨论区），错误都落在
+  `Native.<clinit>` 的 `getNativeVersion()`
+  <https://stackoverflow.com/questions/79722502/> · <https://github.com/oshi/oshi/discussions/2882>
+
+**没有找到任何一个"重定位成功的 JNA"实例**（JNA tracker、mod 构建脚本、Maven Central
+`jna-shaded` 零命中都查过）。所以这是硬规则，不是偏好：
+
+> **规矩：`com.sun.jna` 永远不得被重定位。**
+> 验收命令：`unzip -l <jar> | grep -c "shadow/com/sun/jna"` 必须为 **0**。
+
+顺带两条同样从主源读出来的事实：`minimize()` 默认开启，而 GTNH 自己的注释承认"有些库靠反射访问
+自己的类，minimize 不可靠"——JNA 正是靠字面量找自己的类，**必须 `minimizeShadowedDependencies=false`**；
+`shadowJar` 的 classifier 是 `dev`，`jar` 变成 `dev-preshadow`，`reobfJar` 吃的是 `shadowJar` 的输出。
 
 ## 十、我自己踩的一次数据损失（写在这儿免得下次再踩）
 
