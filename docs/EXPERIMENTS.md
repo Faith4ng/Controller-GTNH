@@ -135,6 +135,17 @@ GTNH 实例做对照。
 
 ## E6（可选，未排期）：`0x44` 的同进程开/关判据
 
+先要清掉一个矛盾记录（§9.2 最后一条）：Windows 侧两份日志的 `0x44` 计数互相打架，判据是
+
+```powershell
+cd C:\Temp\triton-probe\logs   # 或日志所在目录
+foreach ($f in "10-capture","11-hid4java","12","13-rumble-rms","14-caps") {
+  $n = (Select-String -Path "$f*.txt","$f*.log" -Pattern "id=0x44" -ErrorAction SilentlyContinue | Measure-Object).Count
+  "{0,-16} 0x44 lines = {1}" -f $f, $n
+}
+```
+
+
 现状：4 个会话里 `0x44` 出现 2 次（`11`、`13`），缺席 2 次（`10`、`12`、`14` 共 3 次），
 且**与是否驱动触觉不相关**（`11` 不跑 demo 也有）。跨会话计数已经用尽，剩下的判据只能在
 **一个进程内**做：
