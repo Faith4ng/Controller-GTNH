@@ -172,6 +172,13 @@ public final class Probe {
         final long t0 = System.currentTimeMillis();
         long end = t0 + seconds * 1000L;
         long lastLizard = System.currentTimeMillis();
+        // E6: write haptic reports only inside a window, so an id that co-occurs with them
+        // can be told apart from one the link streams anyway. Note this is also the fix for
+        // a mistake of ours: --rumble-demo's "silence (baseline)" step keeps sending
+        // rumble(0,0) every 40ms, so it was never a haptic-free control.
+        final double rumbleAt = optD(list, "--rumble-at", -1);
+        final double rumbleDur = optD(list, "--rumble-dur", 8);
+        boolean rumbleInWindow = false;
         while (System.currentTimeMillis() < end && !stats.ioFailed) {
             Thread.sleep(100);
             long now = System.currentTimeMillis();
@@ -182,6 +189,26 @@ public final class Probe {
                 if (rc != Triton.FEATURE_REPORT_BYTES) {
                     System.out.println("lizard heartbeat FAILED rc=" + rc);
                 }
+            }
+            if (rumbleAt >= 0) {
+                double elapsed = (now - t0) / 1000.0;
+                boolean in = elapsed >= rumbleAt && elapsed < rumbleAt + rumbleDur;
+                if (in && !rumbleInWindow) {
+                    System.out.println(">>> RUMBLE WINDOW OPEN  t=" + String.format("%.1fs", elapsed)
+                            + " (writing rumble(40000,40000) at 25Hz; watch id=0x44 onset)");
+                }
+                if (!in && rumbleInWindow) {
+                    System.out.println(">>> RUMBLE WINDOW CLOSED t=" + String.format("%.1fs", elapsed)
+                            + " (one stop frame; watch whether id=0x44 tails off or persists)");
+                    t.sendOutputReport(Triton.rumble(0, 0));
+                }
+                if (in) {
+                    for (int k = 0; k < 2; k++) {
+                        t.sendOutputReport(Triton.rumble(40000, 40000));
+                        Thread.sleep(40);
+                    }
+                }
+                rumbleInWindow = in;
             }
         }
 
@@ -319,6 +346,20 @@ public final class Probe {
             }
         }
         return new Hid4JavaTransport();
+    }
+
+    /** Numeric sibling of {@link #opt}: only the --key=value form, as the rest of the CLI uses. */
+    private static double optD(List<String> args, String key, double def) {
+        String v = opt(args, key, null);
+        if (v == null) {
+            return def;
+        }
+        try {
+            return Double.parseDouble(v);
+        } catch (NumberFormatException e) {
+            System.out.println("ignoring unparseable " + key + "=" + v);
+            return def;
+        }
     }
 
     private static String opt(List<String> args, String key, String def) {
@@ -531,6 +572,11 @@ public final class Probe {
         int lizardRefreshes;
         long coalesced;
         final java.util.Map<Integer, Integer> mystery = new java.util.TreeMap<Integer, Integer>();
+        /** id -> {count, firstSeenMs, lastSeenMs} relative to {@link #t0Ms}. Onset matters:
+         *  an id that only appears while we are writing haptic reports is not the same kind
+         *  of finding as one that streams all session. */
+        final java.util.Map<Integer, long[]> mysterySpan = new java.util.TreeMap<Integer, long[]>();
+        final long t0Ms = System.currentTimeMillis();
         final java.util.Map<Integer, Integer> mysteryPrinted = new java.util.HashMap<Integer, Integer>();
         final java.util.Map<Integer, Integer> lenHist = new java.util.TreeMap<Integer, Integer>();
         // seq is a u8 counter on state reports: tracking it tells us whether the byte
@@ -617,6 +663,14 @@ public final class Probe {
 
         void mystery(int id, byte[] buf, int n) {
             mystery.merge(id, 1, Integer::sum);
+            long rel = System.currentTimeMillis() - t0Ms;
+            long[] span = mysterySpan.get(id);
+            if (span == null) {
+                mysterySpan.put(id, new long[] { 1, rel, rel });
+            } else {
+                span[0]++;
+                span[2] = rel;
+            }
             Integer printed = mysteryPrinted.get(id);
             int seen = printed == null ? 0 : printed;
             if (seen < 3) {                       // per id: 0x7B must not crowd out 0x44
@@ -636,6 +690,12 @@ public final class Probe {
                     batteryFrames, wirelessFrames, unknownFrames, tooShort);
             System.out.printf("read lengths     : %s  coalesced-splits=%d%n", lenHist, coalesced);
             System.out.printf("unknown reports  : %s  (skipped, never parsed as frames)%n", mystery);
+            for (java.util.Map.Entry<Integer, long[]> e : mysterySpan.entrySet()) {
+                long[] v = e.getValue();
+                double dur = Math.max(1L, v[2] - v[1]) / 1000.0;
+                System.out.printf("                   id=0x%02X: %d reports, t=%.1fs..%.1fs, %.1f Hz over its own span%n",
+                        e.getKey().intValue(), v[0], v[1] / 1000.0, v[2] / 1000.0, v[0] / dur);
+            }
             System.out.printf("seq framing      : +1=%d dup=%d jump=%d  (jump>0 means the byte stream is NOT cleanly framed)%n",
                     seqInOrder, seqDup, seqJump);
             System.out.printf("report-id bytes  : present-in-stream=%d stripped-by-OS=%d stray-leading=%d unknown=%d%n",
