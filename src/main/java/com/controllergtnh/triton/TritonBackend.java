@@ -92,7 +92,7 @@ public final class TritonBackend implements DeviceBackend {
         try {
             link.open(target);
             int rc = link.sendFeatureReport(TritonProtocol.disableLizardMode());
-            if (rc != TritonProtocol.FEATURE_REPORT_BYTES) {
+            if (!featureAccepted(rc)) {
                 lastOpenFailure = "lizard-off rejected, rc=" + rc;
                 close();
                 return false;
@@ -111,6 +111,21 @@ public final class TritonBackend implements DeviceBackend {
             imuEnabled = false; // IMU is a bonus, never a reason to fail the open
         }
         return true;
+    }
+
+    /**
+     * Whether a feature-report write counts as accepted.
+     *
+     * <p>
+     * Deliberately not "rc == 64". Measured via HidP_GetCaps on the Puck:
+     * FeatureReportByteLength=64 and Windows pads every feature report to that and returns
+     * 64; a hidapi/hidraw implementation on Linux is free to report a different count for the
+     * same write. Treating one platform's byte count as the success signal would make the
+     * controller look absent on the other one. Negative means the driver refused, and the
+     * exception path handles empty Puck slots (gle=31).
+     */
+    static boolean featureAccepted(int rc) {
+        return rc >= 0;
     }
 
     private static boolean isEmptySlot(String message) {
@@ -241,7 +256,7 @@ public final class TritonBackend implements DeviceBackend {
         }
         try {
             int rc = link.sendFeatureReport(TritonProtocol.disableLizardMode());
-            if (rc != TritonProtocol.FEATURE_REPORT_BYTES) {
+            if (!featureAccepted(rc)) {
                 return false;
             }
             lastGuardMs = now;

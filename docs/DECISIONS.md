@@ -217,3 +217,15 @@ lwjgl3ify 路线上若真跑到 JDK 24+，JEP 472 之后需要 `--enable-native-
 Panama 后端（JDK 22+）一行 JNA 都不碰。D1/N7 那个"主路径 Panama、兜底 hid4java"的选择
 原本理由是"零原生二进制"，现在多了一条**有对照数据**的理由：兜底路径要背整张 B1/B2 委托表，
 主路径不需要。
+
+## 十九、槽位识别可以用 caps，不必只靠"试着发一次看报不报错"
+
+`HidP_GetCaps` 实测：承载状态流的 collection 是 `usage=0xFF00/0x1` +
+`InputReportByteLength=54`。Puck 上另外四个空槽的判据本来是"发 feature 报告看是不是 gle=31"
+（副作用探测）；现在多了一条**声明式**判据：先看 `InputReportByteLength` 是否为 54。
+
+- 好处：不用先对空槽发一次写请求就能跳过它，探测更安静（也少一次可能被固件记账的 feature 写）
+- 限制：只在 Windows 有这信息（Linux hidraw 没有 caps 查询），所以 **loader/transport 仍必须
+  保留"逐个试"的回落路径**，caps 只是加速器
+- 硬约束不变：**永远不得按长度分类报告**（54 是 OS 补齐的结果，不是报告本身的属性——本轮正好
+  证明了两者可以差 4 倍以上）

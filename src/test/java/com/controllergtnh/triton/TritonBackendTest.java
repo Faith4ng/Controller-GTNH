@@ -169,10 +169,25 @@ public class TritonBackendTest {
     }
 
     @Test
-    public void rejectedFeatureReportIsAlsoAFailure() {
-        link.rejectFeatureWith = 12;
+    public void aNegativeFeatureResultIsAFailure() {
+        link.rejectFeatureWith = -1;
         assertFalse(backend.open());
-        assertEquals("lizard-off rejected, rc=12", backend.lastOpenFailure());
+        assertTrue(
+            String.valueOf(backend.lastOpenFailure())
+                .contains("rc=-1"));
+    }
+
+    @Test
+    public void successDoesNotDependOnWindowsPaddingLength() {
+        // HidP_GetCaps says FeatureReportByteLength=64, so Windows always reports 64 written.
+        // hidapi on Linux may report something else for the same successful write, and the
+        // controller must not look absent just for that.
+        assertTrue(TritonBackend.featureAccepted(64));
+        assertTrue(TritonBackend.featureAccepted(63));
+        assertTrue(TritonBackend.featureAccepted(0));
+        assertFalse(TritonBackend.featureAccepted(-1));
+        link.rejectFeatureWith = 63;
+        assertTrue(backend.open());
     }
 
     @Test
