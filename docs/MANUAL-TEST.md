@@ -1,0 +1,45 @@
+# 手工验收清单（D7 乙：跑一次 MC 的部分只能人工）
+
+现在就能跑的是**假后端**：它不需要手柄、不需要驱动、不需要 USB，只验证"MC 这一侧接对了没有"。
+
+```powershell
+cd C:\Temp\triton-probe   # 不是这里，见下
+```
+
+```bash
+cd ~/Projects/Controller-GTNH
+./gradlew runClient                 # 首次会下载依赖，交互式，约 1-3 分钟进主菜单
+```
+
+进世界前先在 `config/controllergtnh.cfg` 里设：
+
+```
+debug {
+    B:fakeBackend=true
+    B:logDiagnostics=true
+}
+```
+
+## 一、假后端应看到什么（按顺序勾）
+
+| # | 期望 | 说明什么 |
+|---|---|---|
+| 1 | 日志出现 `Controller online: dev-signal` | `@Mod` 生命周期 + proxy + tick 注册通了 |
+| 2 | 角色**自动朝一个方向走**，约 4 秒后侧移，再停下 | 左摇杆 → `KeyBinding.setKeyBindState` 生效 |
+| 3 | 每 2 秒**跳一次**，节奏均匀 | 上升沿 + `onTick` 生效（不是"一直按住跳"） |
+| 4 | 视角**持续向右平移** | 触控板 → `Entity.setAngles` 生效，且灵敏度曲线对得上 |
+| 5 | 打开背包（E）后角色**停止移动**，但 X/View 仍能关背包 | GUI 门控生效 |
+| 6 | `logDiagnostics=true` 时每 5 秒一行 `backend: dev-signal` | 诊断通路在 |
+
+**全部勾上 = MC 侧胶水层成立**。之后接真手柄只剩"喂进同样的 `ControllerState`"。
+
+## 二、接真手柄后追加（传输层落地之后才适用）
+
+| # | 期望 |
+|---|---|
+| 7 | 拔掉手柄 → 日志 `Controller disappeared`，且**角色立刻停住**（不会一直往前跑，ButtonGate 的静默松开） |
+| 8 | 重新插上 → 5 秒内自动恢复，无需重启游戏 |
+| 9 | 手柄触控板画圈 → 视角跟手；**抬指再落下不瞬移**（LookControl 的 seed 规则） |
+| 10 | 被打一下 → 短促震动一次后**停下来**（40ms 续发 + 显式全零，不是越震越久） |
+| 11 | 拿着手柄**静止 30 秒** → 仍然每 5 秒有 `triton: … seq(+1/dup/jump)=N/0/0`，且**鼠标没被手柄抢走**（lizard 心跳在工作） |
+| 12 | 诊断行里 `jump` 必须一直是 **0**。非 0 = 我们在错切帧，不是设备丢帧 |
