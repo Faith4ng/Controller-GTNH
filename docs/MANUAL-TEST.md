@@ -2,34 +2,23 @@
 
 现在就能跑的是**假后端**：它不需要手柄、不需要驱动、不需要 USB，只验证"MC 这一侧接对了没有"。
 
-```powershell
-cd C:\Temp\triton-probe   # 不是这里，见下
-```
-
-```bash
-cd ~/Projects/Controller-GTNH
-./gradlew runClient                 # 首次会下载依赖，交互式，约 1-3 分钟进主菜单
-```
-
-进世界前先在 `config/controllergtnh.cfg` 里设：
-
-```
-debug {
-    B:fakeBackend=true
-    B:logDiagnostics=true
-}
-```
+进游戏后打开：**Mods → 选中 "Controller GTNH" → Config → 勾上 `debug.fakeBackend` → Done**。
+改动**立即生效**，不用重启。（也可以直接改 `run/client/config/controllergtnh.cfg` 里的
+`B:fakeBackend=false`，那样要重启。）
 
 ## 一、假后端应看到什么（按顺序勾）
 
 | # | 期望 | 说明什么 |
 |---|---|---|
-| 1 | 日志出现 `Controller online: dev-signal` | `@Mod` 生命周期 + proxy + tick 注册通了 |
-| 2 | 角色**自动朝一个方向走**，约 4 秒后侧移，再停下 | 左摇杆 → `KeyBinding.setKeyBindState` 生效 |
-| 3 | 每 2 秒**跳一次**，节奏均匀 | 上升沿 + `onTick` 生效（不是"一直按住跳"） |
-| 4 | 视角**持续向右平移** | 触控板 → `Entity.setAngles` 生效，且灵敏度曲线对得上 |
-| 5 | 打开背包（E）后角色**停止移动**，但 X/View 仍能关背包 | GUI 门控生效 |
-| 6 | `logDiagnostics=true` 时每 5 秒一行 `backend: dev-signal` | 诊断通路在 |
+| 1 | **在主菜单里它一动不动** | 有意的：它的 A 键在界面里等于"在光标处点击"，所以界面开着时它完全静默 |
+| 2 | 进世界后角色**自动往前/往一侧走**，约 4 秒后停下并侧移 | 左摇杆 → `KeyBinding.setKeyBindState` 生效 |
+| 3 | 期间每 2 秒**跳一次**，共 6 次，节奏均匀 | 上升沿 + `onTick` 生效（不是"一直按住跳"） |
+| 4 | 视角**持续向右平移** | 触控板 → `Entity.setAngles` 生效，灵敏度曲线对得上 |
+| 5 | 约 12 秒后**全部停下**，不再自动重复 | 单次触发；且结束时摇杆与按键都被释放 |
+| 6 | 按键盘 **E** 打开背包 | 假手柄立刻一声不响，光标不会被它带着飘 |
+| 7 | 关掉背包回到世界 | **再跑一轮**（可重复，但不循环） |
+| 8 | 日志出现 `Controller online: dev-signal` | `@Mod` 生命周期 + proxy + tick 注册通了 |
+| 9 | 打开背包时日志不再出现 `Controller disappeared` | 静默不是掉线 |
 
 **全部勾上 = MC 侧胶水层成立**。之后接真手柄只剩"喂进同样的 `ControllerState`"。
 

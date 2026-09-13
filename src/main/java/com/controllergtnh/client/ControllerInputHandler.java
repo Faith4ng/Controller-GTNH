@@ -44,6 +44,11 @@ public final class ControllerInputHandler {
     private int retryCountdown;
     private int diagnosticCountdown;
     private boolean loggedUnavailable;
+    /**
+     * Whether the scripted backend was allowed to run on the previous tick; the rising edge
+     * starts a fresh run.
+     */
+    private boolean devScriptCouldRun;
 
     public ControllerInputHandler(ControllerSettings settings, BackendProvider provider) {
         this.settings = settings;
@@ -78,10 +83,12 @@ public final class ControllerInputHandler {
             return;
         }
 
-        backend.poll();
-        ControllerState s = backend.state();
         boolean guiOpen = mc.currentScreen != null;
         boolean inWorld = mc.inGameHasFocus && mc.thePlayer != null;
+        driveDevScript(guiOpen, inWorld);
+
+        backend.poll();
+        ControllerState s = backend.state();
 
         keys.sample(s, settings, !guiOpen);
         keys.commit();
@@ -107,6 +114,30 @@ public final class ControllerInputHandler {
     }
 
     /**
+     * Drives the scripted backend's single run.
+     *
+     * <p>
+     * It plays only in the world and never while a screen is open: its A taps reach the GUI
+     * navigator as clicks wherever the pointer happens to be, which is a ghost operating the menu
+     * on the player's behalf. Leaving and re-entering the world starts a fresh run, so the
+     * demonstration is repeatable without ever looping.
+     */
+    private void driveDevScript(boolean guiOpen, boolean inWorld) {
+        if (!(backend instanceof DevSignalBackend)) {
+            devScriptCouldRun = false;
+            return;
+        }
+        DevSignalBackend dev = (DevSignalBackend) backend;
+        boolean couldRun = inWorld && !guiOpen;
+        if (!couldRun) {
+            dev.stop();
+        } else if (!devScriptCouldRun) {
+            dev.restart();
+        }
+        devScriptCouldRun = couldRun;
+    }
+
+    /**
      * Swap in a different provider and drop whatever device is open, so a config change takes
      * effect on the next tick instead of at the next launch.
      */
@@ -120,6 +151,7 @@ public final class ControllerInputHandler {
         // itself in the log even if the old one already reported that nothing was there.
         retryCountdown = 0;
         loggedUnavailable = false;
+        devScriptCouldRun = false;
     }
 
     private boolean ensureBackend() {
