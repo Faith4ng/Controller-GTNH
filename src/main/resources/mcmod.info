@@ -6,7 +6,7 @@
 		"description": "Gamepad and Valve Steam Controller 2026 (Triton) support for Minecraft 1.7.10, reading the controller over raw HID.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
-		"url": "https://github.com/controller-gtnh/controller-gtnh",
+		"url": "",
 		"updateUrl": "",
 		"authorList": ["Controller-GTNH contributors"],
 		"credits": "",
