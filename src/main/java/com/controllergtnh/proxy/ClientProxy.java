@@ -1,13 +1,16 @@
 package com.controllergtnh.proxy;
 
+import com.controllergtnh.ControllerMod;
 import com.controllergtnh.api.DeviceBackend;
 import com.controllergtnh.client.BackendProvider;
 import com.controllergtnh.client.ControllerInputHandler;
 import com.controllergtnh.client.DevSignalBackend;
 import com.controllergtnh.client.TransportBackendProvider;
 
+import cpw.mods.fml.client.event.ConfigChangedEvent;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 
 /**
  * Client half: registers the tick handler that drives a controller.
@@ -21,24 +24,56 @@ import cpw.mods.fml.common.event.FMLInitializationEvent;
  */
 public class ClientProxy extends CommonProxy {
 
+    /**
+     * Kept so the config screen can hand the handler a different provider, and so its cached
+     * transport survives a switch away and back.
+     */
+    private final TransportBackendProvider transportProvider = new TransportBackendProvider();
+
+    private static final BackendProvider DEV_BACKEND = new BackendProvider() {
+
+        @Override
+        public DeviceBackend create() {
+            return new DevSignalBackend();
+        }
+    };
+
+    private ControllerInputHandler handler;
+
     @Override
     public void init(FMLInitializationEvent event) {
-        BackendProvider provider;
-        if (settings.devFakeBackend) {
-            provider = new BackendProvider() {
-
-                @Override
-                public DeviceBackend create() {
-                    return new DevSignalBackend();
-                }
-            };
-            log.info("Using the scripted dev backend; no controller will be opened.");
-        } else {
-            provider = new TransportBackendProvider();
-        }
+        handler = new ControllerInputHandler(settings, chooseProvider());
         FMLCommonHandler.instance()
             .bus()
-            .register(new ControllerInputHandler(settings, provider));
+            .register(handler);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(this);
         log.info("Controller input handler registered");
+    }
+
+    private BackendProvider chooseProvider() {
+        if (settings.devFakeBackend) {
+            log.info("Using the scripted dev backend; no controller will be opened.");
+            return DEV_BACKEND;
+        }
+        return transportProvider;
+    }
+
+    /**
+     * Re-reads the settings after the config screen's Done button. The handler consults most options
+     * on every tick, so they apply immediately; the provider is swapped too, so even the
+     * fake-backend switch takes effect without a restart.
+     */
+    @SubscribeEvent
+    public void onConfigChanged(ConfigChangedEvent.OnConfigChangedEvent event) {
+        if (!ControllerMod.MODID.equals(event.modID)) {
+            return;
+        }
+        settings.load();
+        if (handler != null) {
+            handler.useProvider(chooseProvider());
+        }
+        log.info("Settings reloaded from the config screen");
     }
 }

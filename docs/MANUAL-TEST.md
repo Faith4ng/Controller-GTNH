@@ -47,6 +47,15 @@ Transport ready: hid4java-0.8.0 (using the bundled JNA)
 
 插上 Puck/手柄后追加一行 `Controller in use: <path>`，并可看到每 5 秒一次的重试自动停下来。
 
+## 一点五、配置界面（Mods 列表里的 Config 按钮）
+
+| # | 操作 | 期望 |
+|---|---|---|
+| C1 | Mods 列表里选中 Controller GTNH | **Config 按钮可点**（老版本是灰的：Forge 只在 mod 声明了 `guiFactory` 时才启用它） |
+| C2 | 点进去 | 列出 general / movement / look / feedback / debug 全部选项，每项带说明 |
+| C3 | 勾上 `debug.fakeBackend`，点 **Done** | 假手柄**立即**开始表演，不用重启；日志出现 `Settings reloaded from the config screen` 与 `Using the scripted dev backend` |
+| C4 | 点 Config 后按 Esc 退出 | 什么都没改（Forge 只在 Done 时写回） |
+
 ## 一点七、GUI 导航（假后端也能验一半）
 
 假后端不产生"触控板/摇杆推到底"的信号，所以这一节要在**真手柄**下验；但日志与光标机制

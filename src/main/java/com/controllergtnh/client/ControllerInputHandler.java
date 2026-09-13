@@ -32,7 +32,7 @@ public final class ControllerInputHandler {
     private static final int DIAGNOSTIC_TICKS = 100;
 
     private final ControllerSettings settings;
-    private final BackendProvider provider;
+    private BackendProvider provider;
     private final LookControl look = new LookControl();
     private final GuiNavigator guiNav = new GuiNavigator();
 
@@ -104,6 +104,22 @@ public final class ControllerInputHandler {
         }
         applyMenuToggle(mc, s, guiOpen);
         maybeLogDiagnostics();
+    }
+
+    /**
+     * Swap in a different provider and drop whatever device is open, so a config change takes
+     * effect on the next tick instead of at the next launch.
+     */
+    public void useProvider(BackendProvider replacement) {
+        if (backend != null) {
+            backend.close();
+            backend = null;
+        }
+        provider = replacement;
+        // Retry at once rather than waiting out the backoff, and let the new provider speak for
+        // itself in the log even if the old one already reported that nothing was there.
+        retryCountdown = 0;
+        loggedUnavailable = false;
     }
 
     private boolean ensureBackend() {

@@ -51,8 +51,30 @@ public final class ControllerSettings {
         this.file = file;
     }
 
+    /**
+     * The object the in-game config screen edits. Shared so that the screen and the mod talk about
+     * the same values rather than each keeping a copy (Forge only enables the mod list's Config
+     * button when a {@code guiFactory} is declared, and that screen needs a Configuration).
+     */
+    private static Configuration shared;
+
+    public static Configuration sharedConfiguration() {
+        return shared;
+    }
+
     public void load() {
-        Configuration cfg = new Configuration(file);
+        Configuration cfg;
+        if (shared == null) {
+            // The constructor reads the file, creating it with defaults if it is not there yet.
+            cfg = new Configuration(file);
+            shared = cfg;
+        } else {
+            // Reached from the config screen's Done button. Save first: those edits are in this
+            // object in memory, and load() rebuilds the categories from the file on disk.
+            cfg = shared;
+            cfg.save();
+            cfg.load();
+        }
         cfg.load();
         try {
             enabled = cfg

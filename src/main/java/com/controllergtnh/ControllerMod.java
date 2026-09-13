@@ -21,7 +21,9 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
     modid = ControllerMod.MODID,
     name = ControllerMod.NAME,
     version = Tags.VERSION,
-    acceptedMinecraftVersions = "[1.7.10]")
+    acceptedMinecraftVersions = "[1.7.10]",
+    // Without this Forge greys out the mod list's Config button and the only way in is the file.
+    guiFactory = "com.controllergtnh.config.ControllerGuiFactory")
 public class ControllerMod {
 
     public static final String MODID = "controllergtnh";
