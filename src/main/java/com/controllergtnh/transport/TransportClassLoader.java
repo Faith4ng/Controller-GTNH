@@ -35,6 +35,17 @@ public final class TransportClassLoader extends URLClassLoader {
     public static final String HID4JAVA_TRANSPORT_RESOURCE = "META-INF/controllergtnh/transport-hid4java.jar";
 
     /**
+     * Everything the hid4java transport needs, in load order.
+     *
+     * <p>
+     * The versioned file names are checked against the built jar by the {@code verifyTransportLayout}
+     * Gradle task, so bumping a dependency without updating this list fails the build rather than the
+     * player's launch.
+     */
+    public static final String[] HID4JAVA_TRANSPORT_RESOURCES = { HID4JAVA_TRANSPORT_RESOURCE,
+        "META-INF/controllergtnh/lib/hid4java-0.8.0.jar", "META-INF/controllergtnh/lib/jna-5.16.0.jar" };
+
+    /**
      * Entry point a transport jar must expose. It has to be a concrete class with a public
      * no-argument constructor, because the type it implements lives out here.
      */
@@ -59,26 +70,39 @@ public final class TransportClassLoader extends URLClassLoader {
      * Unpack {@code resourcePath} from the mod jar and load it.
      *
      * <p>
-     * The nested jar is copied to a temporary file instead of being opened in place: keeping a
+     * More than one path because a transport is not only our own classes: hid4java and its JNA
+     * travel as separate nested jars rather than being repacked, which leaves their native
+     * libraries, signatures and licence files untouched.
+     *
+     * <p>
+     * The nested jars are copied to temporary files instead of being opened in place: keeping a
      * {@code JarFile} handle on the mod's own jar would lock it on Windows, which is the exact
      * platform where players reinstall by overwriting files.
      */
-    public static TransportClassLoader open(ClassLoader context, String resourcePath) throws TransportException {
-        URL nested = context == null ? null : context.getResource(resourcePath);
-        if (nested == null) {
-            throw new TransportException(
-                "transport jar " + resourcePath
-                    + " is missing from this build; the mod jar is incomplete or was repackaged");
+    public static TransportClassLoader open(ClassLoader context, String... resourcePaths) throws TransportException {
+        URL[] urls = new URL[resourcePaths.length];
+        for (int i = 0; i < resourcePaths.length; i++) {
+            String resourcePath = resourcePaths[i];
+            URL nested = context == null ? null : context.getResource(resourcePath);
+            if (nested == null) {
+                throw new TransportException(
+                    "transport jar " + resourcePath
+                        + " is missing from this build; the mod jar is incomplete or was repackaged");
+            }
+            File extracted = extract(nested, resourcePath);
+            try {
+                urls[i] = extracted.toURI()
+                    .toURL();
+            } catch (java.net.MalformedURLException e) {
+                throw new TransportException("unpacked transport jar has an unusable path: " + extracted, e);
+            }
         }
-        File extracted = extract(nested, resourcePath);
-        try {
-            return fromJar(
-                extracted.toURI()
-                    .toURL(),
-                context);
-        } catch (java.net.MalformedURLException e) {
-            throw new TransportException("unpacked transport jar has an unusable path: " + extracted, e);
-        }
+        return new TransportClassLoader(urls, context, detectParentJna(context));
+    }
+
+    /** Convenience for the only transport that ships today. */
+    public static TransportClassLoader openHid4Java(ClassLoader context) throws TransportException {
+        return open(context, HID4JAVA_TRANSPORT_RESOURCES);
     }
 
     private static File extract(URL nested, String resourcePath) throws TransportException {

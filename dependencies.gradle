@@ -33,10 +33,25 @@
  *
  * For more details, see https://docs.gradle.org/8.0.1/userguide/java_library_plugin.html#sec:java_library_configurations_graph
  */
+configurations {
+    // Artifacts carried *inside* the mod jar and loaded by TransportClassLoader, never put on
+    // the game's classpath: JNA cannot be package relocated (literal com/sun/jna in its JNI
+    // symbols, FindClass strings and resource path) and a second copy of a different version
+    // dies in Native.<clinit>. See docs/findings-JNA.md and docs/DECISIONS.md 十七/十八.
+    transportLib {
+        transitive = false      // JNA is declared explicitly so hid4java's POM cannot bump it
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
 dependencies {
     // The logic layer (protocol, framing, backends) is tested without launching Minecraft
     // (docs/DECISIONS.md D7). If the GTNH convention already provides JUnit, drop this line.
     testImplementation("junit:junit:4.13.2")
+
+    transportLib("org.hid4java:hid4java:0.8.0")
+    transportLib("net.java.dev.jna:jna:5.16.0")
 
     //runtimeOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.7.69-GTNH:dev")
 }

@@ -106,6 +106,38 @@ loader）；在 ①vanilla Forge + JDK 8 ②GTNH/lwjgl3ify + JDK 25 两侧各跑
 **判据**：两侧都能反射拿到实例并完成一次调用 = PASS；否则改用退路：**纯反射驱动 FFM**
 （`Class.forName("java.lang.foreign.Linker")` 等，GTNH 调研推荐形态）。
 
+### E4 结果（hid4java 分支）：**PASS**，证据在本地可复跑
+
+`experiments/e4-nested-transport/run.sh`（只把**构建产物**放上类路径，杜绝开发类路径带来的假通过）：
+
+```
+mod jar on classpath      = .../controllergtnh-v0.0.1-master.12+a62a101818-dirty.jar
+JNA visible to the mod?   = false
+parent provides JNA       = false
+  ok   factory is the mod jar's interface type
+  ok   factory class came from the nested loader
+transport                 = hid4java-0.8.0
+  ok   com.sun.jna.Native came from the nested jar
+  ok   hid4java came from the nested jar
+  ok   create() returns the mod jar's HidLink type
+WARNING: java.lang.System::load has been called by com.sun.jna.Native in an unnamed module
+         (file:/tmp/controllergtnh-transport-*/jna-5.16.0.jar)
+valve devices found       = 0
+E4 SMOKE PASS
+```
+
+这一行的含金量在**那条 `System::load` 警告**：JNA 从**嵌套 jar 内部**抽出了自己的原生
+dispatch 库。它走的是 JNA 里硬编码的 `"/com/sun/jna/" + RESOURCE_PREFIX` 资源路径——正因为
+**没有重定位**才找得到。JNI 符号 `Java_com_sun_jna_Native_*` 同理。
+
+同时验证的还有：工厂实例是**主 jar 的接口类型**（跨 loader 的 `instanceof` 成立，即设计要防的
+`ClassCastException` 没有发生），且它的 Class 确实来自嵌套 loader。`devices = 0` 属预期——WSL
+看不到 USB，`enumerate()` 走到 hidapi 但不报错本身就是结论。
+
+**尚未验证**：Panama 分支（`java.lang.foreign`，需 JDK 22+ 与真实 runClient）；以及
+`runClient` 里的目录形态（`build/resources/main`），因为该形态同样携带嵌套 jar，理论上与 jar
+形态同路径，但仍需一次实机确认。
+
 ## E5 — GTNH starter/RFG 产出的 jar 能否在 vanilla Forge 1.7.10 + Java 8 上加载
 
 **问题**：现代化侧工具链（Gradle 9.3.1 + JDK 25 + RetroFuturaGradle + Jabel→Java 8 字节码）

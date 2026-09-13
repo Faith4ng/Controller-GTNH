@@ -240,3 +240,25 @@ Panama 后端（JDK 22+）一行 JNA 都不碰。D1/N7 那个"主路径 Panama�
 
 连带：一个 id 可以是**活动耦合**的（只在某类写入期间出现）。所以"未知 id 是否出现"**不能**
 当成设备差异或固件版本差异的证据，只能当成"本机这段时间做过什么"的证据。
+
+## 二十一、嵌套传输的**具体布局**与防漂移措施
+
+E4 落地后，`META-INF/controllergtnh/` 下的形状就是对外契约的一部分：
+
+| 条目 | 内容 |
+|---|---|
+| `transport-hid4java.jar` | 我们自己的传输实现（`com.controllergtnh.transport.hid4java.*`），**Java 8 字节码**（独立 `--release 8` 编译，不继承主源集的 jabel 自由） |
+| `lib/hid4java-0.8.0.jar` | 原样内嵌，不重打包 |
+| `lib/jna-5.16.0.jar` | 原样内嵌，版本**显式钉住**（`transportLib` 配置 `transitive = false`，hid4java 的 POM 无法偷偷升版） |
+| `LICENSE-hid4java.txt` | 上游 jar 里没有许可证文件，而 MIT 要求随附声明；文本逐字取自上游 `LICENSE` |
+
+不重打包 hid4java/JNA 是有意的：重打包会动到它们的原生库、签名与许可证文件，而这三样恰恰是
+`findings-JNA.md` 证明"不能碰"的东西。
+
+**防漂移**：`TransportClassLoader.HID4JAVA_TRANSPORT_RESOURCES` 里写死了三个文件（含版本号），
+而版本号会随依赖升级变化——所以加了 Gradle 任务 `verifyTransportLayout`（挂在 `check` 上），
+在**构建期**断言产物里确有这三个条目。升级依赖却忘了改 loader，会红在构建上，而不是红在玩家的
+第一次启动。
+
+**已知弱点（明确记下）**：资源名带版本号意味着"升级 JNA"是两处编辑。若将来传输变多，
+应改为构建期生成一份 manifest 资源，由 loader 读取；现在为两个文件引入这层机制不划算。

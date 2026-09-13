@@ -33,6 +33,20 @@ debug {
 
 **全部勾上 = MC 侧胶水层成立**。之后接真手柄只剩"喂进同样的 `ControllerState`"。
 
+## 一点五、传输层已接线：先在日志里确认它起来了
+
+`debug.fakeBackend=false`（默认）时，启动世界后日志应出现（无需手柄）：
+
+```
+Transport ready: hid4java-0.8.0 (using the bundled JNA)
+```
+
+若环境里已有 JNA（GTNH 整合包），会变成 `binding to the JNA already on the classpath` —— 两条都正常。
+若出现 `Controller transport unavailable: ...`，说明嵌套 jar 缺失或被重新打包过；冒烟脚本
+`experiments/e4-nested-transport/run.sh` 能直接定位（它只用构建产物跑同一条链路）。
+
+插上 Puck/手柄后追加一行 `Controller in use: <path>`，并可看到每 5 秒一次的重试自动停下来。
+
 ## 二、接真手柄后追加（传输层落地之后才适用）
 
 | # | 期望 |
