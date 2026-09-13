@@ -32,6 +32,8 @@ public final class ControllerSettings {
     public double stickActivation = 0.55;
 
     public double lookSpeed = 1.0;
+    /** Pointer speed in GUIs, on top of the built-in gain. */
+    public double guiCursorSpeed = 1.0;
     public boolean invertLookY = false;
     /** Use the right trackpad for look even when the IMU is streaming. */
     public boolean preferTrackpadLook = true;
@@ -89,6 +91,13 @@ public final class ControllerSettings {
                 .getDouble(1.0);
             invertLookY = cfg.get(CAT_LOOK, "invertY", false, "Invert vertical look.")
                 .getBoolean(false);
+            guiCursorSpeed = cfg
+                .get(
+                    CAT_LOOK,
+                    "guiCursorSpeed",
+                    1.0,
+                    "How fast the controller moves the pointer in menus and inventories.")
+                .getDouble(1.0);
             preferTrackpadLook = cfg.get(
                 CAT_LOOK,
                 "preferTrackpad",
@@ -126,6 +135,7 @@ public final class ControllerSettings {
         stickDeadzone = bounded(stickDeadzone, 0.0, 0.9);
         stickActivation = bounded(stickActivation, 0.05, 1.0);
         lookSpeed = bounded(lookSpeed, 0.05, 8.0);
+        guiCursorSpeed = bounded(guiCursorSpeed, 0.1, 5.0);
         hurtHapticStrength = bounded(hurtHapticStrength, 0.0, 1.0);
         if (hurtHapticMillis < 0) {
             hurtHapticMillis = 0;

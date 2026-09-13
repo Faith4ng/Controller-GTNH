@@ -34,6 +34,7 @@ public final class ControllerInputHandler {
     private final ControllerSettings settings;
     private final BackendProvider provider;
     private final LookControl look = new LookControl();
+    private final GuiNavigator guiNav = new GuiNavigator();
 
     private DeviceBackend backend;
     private GameKeyInjector keys;
@@ -86,10 +87,20 @@ public final class ControllerInputHandler {
         keys.commit();
 
         if (inWorld) {
-            applyLook(mc, s);
             applyHaptics(mc);
-        } else {
+        }
+        if (guiOpen) {
+            // A screen owns the pointer and the camera must stay put: turning the view behind an
+            // open inventory is exactly the kind of thing that makes a controller feel broken.
             look.reset();
+            guiNav.update(mc, s, settings, 0.05f);
+        } else {
+            guiNav.reset();
+            if (inWorld) {
+                applyLook(mc, s);
+            } else {
+                look.reset();
+            }
         }
         applyMenuToggle(mc, s, guiOpen);
         maybeLogDiagnostics();

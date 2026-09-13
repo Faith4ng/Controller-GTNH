@@ -262,3 +262,37 @@ E4 落地后，`META-INF/controllergtnh/` 下的形状就是对外契约的一�
 
 **已知弱点（明确记下）**：资源名带版本号意味着"升级 JNA"是两处编辑。若将来传输变多，
 应改为构建期生成一份 manifest 资源，由 loader 读取；现在为两个文件引入这层机制不划算。
+
+## 二十二、GUI 导航：**不用 AT、不用 Mixin**，用一个住在 vanilla 包里的桥接类
+
+1.7.10 的 `GuiScreen.mouseClicked / mouseMovedOrUp / mouseClickMove / keyTyped` 都是 `protected`。
+但 Java 的 `protected` **包含包内可见**，所以把桥接类放进 `net.minecraft.client.gui`
+（`ControllerGtnhGuiBridge`）就能直接调用：
+
+| 方案 | 代价 |
+|---|---|
+| Access Transformer | 需要 `accessTransformersFile`、SRG 名清单、构建期配置；宽化是全局的 |
+| Mixin | 需要 `usesMixins=true` + UniMixins + 命名空间风险（R7 那一整摊） |
+| **vanilla 包内的桥接类（选它）** | 一个新类；**reobf 会自动把调用点重映射成 SRG 名**——这是关键，反射字符串做不到 |
+
+**为什么"reobf 自动重映射"这条是决定性的**：dev 环境跑 MCP 名、玩家环境跑 SRG 名。用反射就必须
+两套名字都试，而且第一套（MCP 名）只在 dev 有效——**失败只出现在玩家侧**。桥接类是编译期引用，
+重新混淆时被一起改写，dev 与线上走同一条代码路径。
+
+**SRG 名从本地映射表查得，不是猜的**，而且猜错了一次：
+`mouseMovedOrUp` 的真名是 `func_146286_b`；我原以为的 `func_146274_d` 其实是 `handleMouseInput`。
+（来源：`~/.gradle/caches/minecraft/net/minecraftforge/forge/1.7.10-*/unpacked/srgs/srg-mcp.srg`）
+
+**光标用真实指针**：不自己画，而是 `Mouse.setCursorPosition()` 把系统指针移到我们要的位置
+（`EntityRenderer` 画光标用的就是 `Mouse.getX()/getY()`）。好处是**悬停、tooltip、按钮高亮、
+点击目标全部是游戏自己的行为**，不存在"我们画一个、游戏判一个"的漂移。
+
+**与人共用**：控制手柄不动时，反向从 `Mouse.getX()/getY()` 采纳指针位置（导航器每 tick 调
+`cursor.set`，内部 clamp）。所以同一台机器上鼠标与手柄可以混用，不会互相拽回。
+
+**已实现**：光标移动（右触控板相对量优先，右摇杆速度量兜底）、左键按下/拖拽/抬起、B 键发 Esc
+（走 `keyTyped`，即屏幕自己的关闭逻辑，包括"确认退出"这类对话框）。
+
+**未实现**：创造模式物品栏的滚动。它只认 `Mouse.getEventDWheel()`，无法合成；可行路径是反射
+private 字段 `GuiContainerCreative.currentScroll`（SRG `field_147067_x`）配合调用
+`ContainerCreative.scrollTo(float)`（SRG `func_148329_a`）。已查好名字，留作下一步。
