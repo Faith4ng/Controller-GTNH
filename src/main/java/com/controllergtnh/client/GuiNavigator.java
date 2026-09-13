@@ -3,6 +3,7 @@ package com.controllergtnh.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.inventory.ControllerGtnhCreativeScroll;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -47,6 +48,15 @@ public final class GuiNavigator {
     private int heldButton = -1;
     private long heldSinceMs;
 
+    /** D-pad scrolling repeats while held: first after a pause, then steadily. */
+    private static final int SCROLL_REPEAT_DELAY_TICKS = 5;
+    private static final int SCROLL_REPEAT_TICKS = 3;
+
+    private boolean scrollUpWasDown;
+    private boolean scrollDownWasDown;
+    private int scrollRepeatCountdown;
+    private boolean reportedScrollUnavailable;
+
     /**
      * @param dtSeconds how much time this tick covers, so stick-driven movement does not depend on
      *                  frame rate
@@ -66,6 +76,7 @@ public final class GuiNavigator {
         movePointer(mc, current, s, cfg, dtSeconds);
         handleClick(current, s);
         handleEscape(current, s);
+        handleScroll(current, s);
     }
 
     /** Forget the gesture and any held button, e.g. when the GUI closes or the pad disconnects. */
@@ -158,6 +169,38 @@ public final class GuiNavigator {
             heldButton = -1;
         }
         clickWasDown = down;
+    }
+
+    /**
+     * D-pad scrolls the creative item list. Vanilla only reacts to wheel events, which cannot be
+     * synthesised, so this drives the list through its own scroll method instead
+     * (see {@link ControllerGtnhCreativeScroll}).
+     */
+    private void handleScroll(GuiScreen gui, ControllerState s) {
+        boolean up = (s.buttons & TritonProtocol.BTN_DPAD_UP) != 0;
+        boolean down = (s.buttons & TritonProtocol.BTN_DPAD_DOWN) != 0;
+        if (!ControllerGtnhCreativeScroll.isScrollable(gui) || up == down) {
+            scrollUpWasDown = false;
+            scrollDownWasDown = false;
+            scrollRepeatCountdown = 0;
+            if (ControllerGtnhCreativeScroll.isBroken() && !reportedScrollUnavailable) {
+                reportedScrollUnavailable = true;
+                com.controllergtnh.proxy.CommonProxy.log.warn(
+                    "Creative list scrolling is unavailable: the item list field could not be reached. "
+                        + "Everything else in the inventory still works.");
+            }
+            return;
+        }
+        boolean freshPress = (up && !scrollUpWasDown) || (down && !scrollDownWasDown);
+        if (freshPress) {
+            scrollRepeatCountdown = SCROLL_REPEAT_DELAY_TICKS;
+            ControllerGtnhCreativeScroll.scroll(gui, down ? 1 : -1);
+        } else if (--scrollRepeatCountdown <= 0) {
+            scrollRepeatCountdown = SCROLL_REPEAT_TICKS;
+            ControllerGtnhCreativeScroll.scroll(gui, down ? 1 : -1);
+        }
+        scrollUpWasDown = up;
+        scrollDownWasDown = down;
     }
 
     private void handleEscape(GuiScreen gui, ControllerState s) {

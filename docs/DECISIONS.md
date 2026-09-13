@@ -293,6 +293,21 @@ E4 落地后，`META-INF/controllergtnh/` 下的形状就是对外契约的一�
 **已实现**：光标移动（右触控板相对量优先，右摇杆速度量兜底）、左键按下/拖拽/抬起、B 键发 Esc
 （走 `keyTyped`，即屏幕自己的关闭逻辑，包括"确认退出"这类对话框）。
 
-**未实现**：创造模式物品栏的滚动。它只认 `Mouse.getEventDWheel()`，无法合成；可行路径是反射
-private 字段 `GuiContainerCreative.currentScroll`（SRG `field_147067_x`）配合调用
-`ContainerCreative.scrollTo(float)`（SRG `func_148329_a`）。已查好名字，留作下一步。
+**创造栏滚动也已实现（`ControllerGtnhCreativeScroll`）**：原版只认 `Mouse.getEventDWheel()`，那是
+无法合成的。做法是再放一个类进 `net.minecraft.client.gui.inventory`——因为
+`GuiContainerCreative.ContainerCreative` 是**包私有**，在同包里 `inventorySlots` 与 `scrollTo(float)`
+就是普通编译期引用；只有 `currentScroll` 是 private，才需要反射（双名字：`currentScroll` /
+`field_147067_x`）。十字键上/下滚动，长按有初延迟+连发。
+
+**reobf 行为已在产物上验证**（不是推断）：从 reobf 后的 jar 反汇编，调用点确实被改写成 SRG：
+
+```
+GuiScreen.func_73864_a:(III)V     ← mouseClicked
+GuiScreen.func_146286_b:(III)V    ← mouseMovedOrUp
+GuiScreen.func_146273_a:(IIIJ)V   ← mouseClickMove
+GuiScreen.func_73869_a:(CI)V      ← keyTyped
+GuiContainerCreative$ContainerCreative.func_148329_a:(F)V   ← scrollTo
+```
+
+同时确认**反射用的字符串没有被改写**（仍是 `"currentScroll"` / `"field_147067_x"`）——所以那两套
+名字必须都试，且这套逻辑只在真机 GUI 里可验（`docs/MANUAL-TEST.md` G7）。
