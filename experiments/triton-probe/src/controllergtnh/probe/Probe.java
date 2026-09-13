@@ -13,6 +13,11 @@ import java.util.List;
  *   --seconds=N               run for N seconds (default 10)
  *   --imu                      enable the IMU (SETTING_IMU_MODE)
  *   --rumble=LEFT[,RIGHT]      send a haptic rumble report (0..65535)
+ *   --rumble-at=SEC            write haptic reports only from t=SEC onward (E6: an id that
+ *                                co-occurs with haptic writes must be tested inside one
+ *                                session; --rumble-demo is not a control, its "silence"
+ *                                step still writes rumble(0,0) at 25Hz)
+ *   --rumble-dur=SEC           how long that window stays open (default 8)
  *   --rumble-demo              5x2s sequence: silence / low-freq / high-freq / both /
  *                              silence, so you can tell which motor is which by hand
  *   --print=all|state|events   output verbosity (default events)
