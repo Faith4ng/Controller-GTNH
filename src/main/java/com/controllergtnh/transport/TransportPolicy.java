@@ -21,8 +21,13 @@ public final class TransportPolicy {
     /** JNA's package. Never relocated, and parent-first whenever the environment has one. */
     public static final String JNA_PACKAGE = "com.sun.jna.";
 
-    /** Our contract types must have one identity across both loaders. */
-    public static final String SHARED_PACKAGE = "com.controllergtnh.";
+    /**
+     * Only the contract types have to be one identity across both loaders. Deliberately
+     * narrower than {@code com.controllergtnh.}: transport <i>implementations</i> ship inside
+     * the nested jar under that prefix and must be child-first, or the loader would ask the
+     * parent for a class only the nested jar has.
+     */
+    public static final String SHARED_API_PACKAGE = "com.controllergtnh.api.";
 
     /** Floor from hid4java 0.8.0's POM: {@code net.java.dev.jna:jna [5.8.0,)}. */
     public static final String JNA_MIN_VERSION = "5.8.0";
@@ -38,7 +43,8 @@ public final class TransportPolicy {
         if (className == null) {
             return true;
         }
-        if (className.startsWith("java.") || className.startsWith("javax.") || className.startsWith(SHARED_PACKAGE)) {
+        if (className.startsWith("java.") || className.startsWith("javax.")
+            || className.startsWith(SHARED_API_PACKAGE)) {
             return true;
         }
         if (className.startsWith(JNA_PACKAGE)) {
