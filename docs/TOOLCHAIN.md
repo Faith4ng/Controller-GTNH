@@ -208,8 +208,20 @@ cd /home/oyxl/Projects/Controller-GTNH
 ### 两个 checkout 的同步
 
 主线仓库是 **GitHub private**：`https://github.com/Faith4ng/Controller-GTNH`（`origin`）。
-WSL 侧 commit 后 push，Windows 侧 pull。`v0.0.1` tag 已推送——GTNHGradle 的 `GitVersionModule`
-要求仓库至少有一个 tag，Windows clone **必须带 tag** 才能构建。
+WSL 侧 commit 后 push，Windows 侧 pull。
+
+**`v0.0.1` tag 不是 mod 版本，它只是一个“存在即可”的占位 tag。** GTNHGradle 的 `GitVersionModule`
+硬性要求仓库至少有 1 个 tag，否则构建直接失败（`This mod must be version controlled by Git AND
+the repository must provide at least one Git tag`）。真正的版本号来自 `build.gradle.kts` 的显式
+`version`（见 §四），与 tag 无关：
+
+```
+controllergtnh-v0.0.1-master.1+a7682b97e1-dirty.jar   # 旧：tag 推导时期残留
+controllergtnh-0.5.1.jar                              # 现在：显式声明
+```
+
+所以 Windows clone 后的 `git tag --list` 看到 `v0.0.1` 是**正常的**——那一步验证的是“clone 有没有把
+tag 带下来”，不是“版本号对不对”。
 
 - 两个 clone **不共享 working tree**（OneDrive 目录禁放）；两侧 `~/.gradle` 与 `run/` 各自独立，但**不要同时在两端跑 Gradle**。
 - 两侧 `version` 串必须一起 bump，否则会拿旧 jar 测新代码（§八 的老教训）。
@@ -253,14 +265,17 @@ runObfClient   Runs the Forge obfuscated client with your mod
 | `...\instances\1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify；游戏目录 `minecraft\` | **vanilla 基线**；E5 后半实验环境 |
 | `...\instances\GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 243 个 mod；lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1**；游戏目录 `.minecraft\` | 完整 GTNH，发布前验证 |
 
-**轻量 Java 25 验收实例**：由 lwjgl3ify 官方 multimc 模板（3.0.33）+ UniMixins 0.3.1 + 本 mod 的
-reobf jar 组成，不含 GTNH 的 243 个 mod，启动远快于完整包，但保留 lwjgl3ify 组件栈与 Java 25。
+**轻量 Java 25 验收实例**：Prism 实例名 `Controller-GTNH-Lightweight-Java25-0.5.1`，游戏目录
+`.minecraft\`，由 lwjgl3ify 官方 multimc 模板（3.0.33）+ UniMixins 0.3.1 + 本 mod 的 reobf jar 组成，
+不含 GTNH 的 243 个 mod，启动远快于完整包，但保留 lwjgl3ify 组件栈与 Java 25（`JavaVersion=25.0.1`）。
 它**不是** ExampleMod 的 deobf `runClient`，而是等价于生产运行时的最小实例。
 
 ```bash
-# 从 WSL 部署 reobf jar（实例名以 Prism 导入后的实际名为准）
-cp build/libs/controllergtnh-$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts).jar \
-   "/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/<实例名>/.minecraft/mods/controllergtnh.jar"
+# 从 WSL 部署 reobf jar 到轻量验收实例（保留版本号，便于确认手里是哪一版）
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
+DST="/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods"
+rm -f "$DST"/controllergtnh-*.jar          # 先清旧版，避免两个 jar 同时被加载
+cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
 ```
 
 注意该实例用 `.minecraft/`，vanilla 实例用 `minecraft/`——两种都是 Prism 合法布局（`gameRoot()` 的
