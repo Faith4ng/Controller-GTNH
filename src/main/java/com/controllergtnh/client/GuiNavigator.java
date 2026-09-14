@@ -1,5 +1,6 @@
 package com.controllergtnh.client;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
@@ -70,7 +71,7 @@ public final class GuiNavigator {
      *                  frame rate
      */
     /** Buttons, clicks and escape. Called once per tick, like the actions they stand for. */
-    public void update(Minecraft mc, ControllerState s) {
+    public void update(Minecraft mc, ControllerState s, ControllerSettings cfg) {
         GuiScreen current = mc.currentScreen;
         if (current == null) {
             reset();
@@ -79,9 +80,162 @@ public final class GuiNavigator {
         if (current != screen) {
             enter(mc, current);
         }
+        if (cfg.focusNavigation) {
+            buildTargets(current);
+            updateFocus(current, s);
+            syncCursorToFocus(mc, current);
+        }
         handleClick(current, s);
         handleEscape(current, s);
-        handleScroll(current, s);
+        if (!cfg.focusNavigation) {
+            // The d-pad scrolls the creative list directly in pointer mode. In focus mode the same
+            // scroll happens at the edge of the list instead, driven by where the focus went.
+            handleScroll(current, s);
+        }
+    }
+
+    /**
+     * Collects everything on this screen the focus can land on.
+     *
+     * <p>
+     * Rebuilt every tick rather than cached: the creative item list rebuilds its slots as the view
+     * scrolls, the item the player is holding changes what the slots contain, and a screen can add
+     * or remove buttons while it is open. A stale list is a focus that lands on something invisible.
+     */
+    private void buildTargets(GuiScreen gui) {
+        targets.clear();
+        List<GuiButton> buttons = ControllerGtnhGuiBridge.buttons(gui);
+        if (buttons != null) {
+            for (int i = 0; i < buttons.size(); i++) {
+                GuiButton button = buttons.get(i);
+                if (button != null && button.visible && button.enabled) {
+                    targets.add(
+                        new GuiFocus.Target(button.xPosition, button.yPosition, button.width, button.height, button));
+                }
+            }
+        }
+        if (gui instanceof GuiContainer) {
+            GuiContainer container = (GuiContainer) gui;
+            int left = ControllerGtnhContainerBridge.left(container);
+            int top = ControllerGtnhContainerBridge.top(container);
+            List<?> slots = container.inventorySlots.inventorySlots;
+            for (int i = 0; i < slots.size(); i++) {
+                Object entry = slots.get(i);
+                if (entry instanceof Slot) {
+                    Slot slot = (Slot) entry;
+                    targets.add(
+                        new GuiFocus.Target(left + slot.xDisplayPosition, top + slot.yDisplayPosition, 16f, 16f, slot));
+                }
+            }
+        }
+    }
+
+    private void updateFocus(GuiScreen gui, ControllerState s) {
+        if (targets.isEmpty()) {
+            focused = null;
+            return;
+        }
+        if (focused == null || !holds(focused.owner)) {
+            // First tick on this screen, or the thing under the focus is gone. Start near the middle,
+            // which is where the eye already is, and do not move on this tick -- a screen that opened
+            // should not also take a step.
+            focused = GuiFocus.nearest(targets, gui.width / 2f, gui.height / 2f);
+            if (focused != null) {
+                focusX = focused.centreX();
+                focusY = focused.centreY();
+            }
+            return;
+        }
+        focusX = focused.centreX();
+        focusY = focused.centreY();
+
+        // The d-pad's left and right take priority over the stick, and wrap around the row.
+        if ((s.buttons & TritonProtocol.BTN_DPAD_LEFT) != 0) {
+            repeat(GuiFocus.LEFT, true);
+        } else if ((s.buttons & TritonProtocol.BTN_DPAD_RIGHT) != 0) {
+            repeat(GuiFocus.RIGHT, true);
+        } else {
+            repeat(stickDirection(s), false);
+        }
+    }
+
+    /** Which way the right stick is pointing, as one of four directions, or -1 for "not enough". */
+    private int stickDirection(ControllerState s) {
+        float ax = s.stickRightX;
+        float ay = -s.stickRightY; // screen-style Y, so forward is positive
+        if (Math.abs(ax) < FOCUS_STICK_THRESHOLD && Math.abs(ay) < FOCUS_STICK_THRESHOLD) {
+            return -1;
+        }
+        if (Math.abs(ax) >= Math.abs(ay)) {
+            return ax > 0f ? GuiFocus.RIGHT : GuiFocus.LEFT;
+        }
+        return ay > 0f ? GuiFocus.UP : GuiFocus.DOWN;
+    }
+
+    private void repeat(int direction, boolean wrap) {
+        if (direction < 0) {
+            lastFocusDirection = -1;
+            focusRepeatCountdown = 0;
+            return;
+        }
+        if (direction != lastFocusDirection) {
+            lastFocusDirection = direction;
+            focusRepeatCountdown = FOCUS_REPEAT_DELAY;
+            moveFocus(direction, wrap);
+            return;
+        }
+        if (--focusRepeatCountdown <= 0) {
+            focusRepeatCountdown = FOCUS_REPEAT_RATE;
+            moveFocus(direction, wrap);
+        }
+    }
+
+    private void moveFocus(int direction, boolean wrap) {
+        GuiFocus.Target next = wrap ? GuiFocus.alongRow(targets, focusX, focusY, direction)
+            : GuiFocus.next(targets, focusX, focusY, direction);
+        if (next != null) {
+            focused = next;
+            focusX = next.centreX();
+            focusY = next.centreY();
+            return;
+        }
+        if (wrap || screen == null) {
+            return;
+        }
+        // Nothing that way. In the creative list that can simply mean "not on screen yet": the
+        // container only creates slots for the rows currently visible, so running out downwards is
+        // how the focus asks the view to move on.
+        if (direction == GuiFocus.UP) {
+            ControllerGtnhCreativeScroll.scroll(screen, -1);
+        } else if (direction == GuiFocus.DOWN) {
+            ControllerGtnhCreativeScroll.scroll(screen, 1);
+        }
+    }
+
+    private boolean holds(Object owner) {
+        for (int i = 0; i < targets.size(); i++) {
+            if (targets.get(i).owner == owner) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Puts the pointer on the focus.
+     *
+     * <p>
+     * The pointer is still moved even though it may be hidden, and clicks are still injected with
+     * its coordinates. That is the point: everything below this line -- pressing, dragging, releasing
+     * -- keeps working exactly as it did with a free pointer, and only the part that decides where
+     * the pointer <i>goes</i> changed.
+     */
+    private void syncCursorToFocus(Minecraft mc, GuiScreen gui) {
+        if (focused == null) {
+            return;
+        }
+        cursor.set(focused.centreX(), focused.centreY(), gui.width, gui.height);
+        pushPointerToWindow(mc, gui);
     }
 
     /**
@@ -93,6 +247,9 @@ public final class GuiNavigator {
      * on the tick, because the scroll repeat timers below count ticks.
      */
     public void updatePointer(Minecraft mc, ControllerState s, ControllerSettings cfg, float dtSeconds) {
+        if (cfg.focusNavigation) {
+            return; // the pointer follows the focus, and update() has already placed it
+        }
         GuiScreen current = mc.currentScreen;
         if (current == null) {
             padTracked = false;
@@ -214,9 +371,17 @@ public final class GuiNavigator {
      * screen drawn after it, which is a far worse bug than a missing box.
      */
     public void drawHighlight() {
+        if (focused != null) {
+            drawBox(focused.x, focused.y, focused.width, focused.height);
+            return;
+        }
         if (!snapped || !cursor.isPlaced()) {
             return;
         }
+        drawBox(snapLeft, snapTop, snapWidth, snapHeight);
+    }
+
+    private void drawBox(float left, float top, float width, float height) {
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
@@ -225,10 +390,10 @@ public final class GuiNavigator {
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawing(GL11.GL_LINE_LOOP);
         tessellator.setColorRGBA_F(1f, 1f, 1f, 0.9f);
-        tessellator.addVertex(snapLeft, snapTop, 0.0);
-        tessellator.addVertex(snapLeft + snapWidth, snapTop, 0.0);
-        tessellator.addVertex(snapLeft + snapWidth, snapTop + snapHeight, 0.0);
-        tessellator.addVertex(snapLeft, snapTop + snapHeight, 0.0);
+        tessellator.addVertex(left, top, 0.0);
+        tessellator.addVertex(left + width, top, 0.0);
+        tessellator.addVertex(left + width, top + height, 0.0);
+        tessellator.addVertex(left, top + height, 0.0);
         tessellator.draw();
         GL11.glPopAttrib();
     }
@@ -239,7 +404,28 @@ public final class GuiNavigator {
      * pushing anywhere can always outrun it.
      */
     private static final float SNAP_STRENGTH = 90f;
+    /** Ticks a direction must be held before it starts repeating, and then between repeats. */
+    private static final int FOCUS_REPEAT_DELAY = 9;
+
+    private static final int FOCUS_REPEAT_RATE = 4;
+
+    /** Stick travel that counts as "pointing that way" for the focus. */
+    private static final float FOCUS_STICK_THRESHOLD = 0.55f;
+
     private boolean snapped;
+
+    /** Everything the focus can land on in the current screen, rebuilt every tick. */
+    private final List<GuiFocus.Target> targets = new ArrayList<GuiFocus.Target>();
+
+    private GuiFocus.Target focused;
+
+    private float focusX;
+
+    private float focusY;
+
+    private int focusRepeatCountdown;
+
+    private int lastFocusDirection = -1;
 
     /** The rectangle of whatever is currently pulling the cursor, for the highlight. */
     private float snapLeft;
@@ -259,6 +445,9 @@ public final class GuiNavigator {
         screen = current;
         cursor.centre(current.width, current.height);
         pushPointerToWindow(mc, current);
+        focused = null;
+        lastFocusDirection = -1;
+        focusRepeatCountdown = 0;
     }
 
     /** Forget the gesture and any held button, e.g. when the GUI closes or the pad disconnects. */

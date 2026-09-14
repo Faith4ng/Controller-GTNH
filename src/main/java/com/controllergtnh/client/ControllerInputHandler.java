@@ -143,7 +143,7 @@ public final class ControllerInputHandler {
             look.reset();
             // Buttons only here; the pointer is moved from onRenderTick so it keeps up with the
             // mouse instead of stepping twenty times a second.
-            guiNav.update(mc, s);
+            guiNav.update(mc, s, settings);
         } else {
             guiNav.reset();
             if (!inWorld) {
@@ -190,7 +190,8 @@ public final class ControllerInputHandler {
         }
         if (inGui) {
             capturePointer(mc);
-            // Same reason as the camera: the pointer has to move on the frame.
+            // Same reason as the camera: the pointer has to move on the frame. In focus mode this
+            // returns immediately, because the pointer is placed on the focus by the tick instead.
             guiNav.updatePointer(mc, backend.state(), settings, seconds);
         } else {
             applyLook(mc, backend.state(), seconds);

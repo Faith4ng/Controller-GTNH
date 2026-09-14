@@ -53,6 +53,11 @@ public final class ControllerSettings {
      * with no way to click Options if anything went wrong with the pad.
      */
     public boolean hidePointer = true;
+    /**
+     * Move a highlight between buttons and slots with the stick, the way a console game does, instead
+     * of steering a free pointer. Off falls back to the pointer and its snapping.
+     */
+    public boolean focusNavigation = true;
     public boolean invertLookY = false;
     /** Use the right trackpad for look even when the IMU is streaming. */
     public boolean preferTrackpadLook = true;
@@ -154,6 +159,12 @@ public final class ControllerSettings {
                 "hidePointer",
                 true,
                 "Hide the system arrow while a screen is open in a world, by capturing the mouse. Buttons stop responding to hover, because a captured mouse reports movement rather than a position. Never applied in the main menu, so there is always a way back.")
+                .getBoolean(true);
+            focusNavigation = cfg.get(
+                CAT_LOOK,
+                "focusNavigation",
+                true,
+                "Move a highlight from button to button and slot to slot with the right stick, the way a console game does. Off returns to a free-moving pointer.")
                 .getBoolean(true);
             snapRadius = cfg.get(
                 CAT_LOOK,
