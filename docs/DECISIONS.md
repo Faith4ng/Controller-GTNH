@@ -111,8 +111,8 @@
 | **E5 工具链** | **PASS**：reobf 主 jar 在真 Windows vanilla Forge 10.13.4.1614 + JDK 8.0_51 上加载、初始化并连续运行 8 分钟（116784 帧，零类加载错误，真手柄；证据 `logs/fml-client-1.log`）|
 | **E6 `0x44` 触觉窗口** | `--rumble-at` 工具已就位，实验未跑 |
 | **E7 JNA 隔离** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA；`TransportPolicy` + 6 项测试已固化 |
-| mod 主体 | `src/` 下 **45 个 `.java`**；协议层、嵌套传输、按键闸门、视角手势、GUI 指针与焦点导航、配置界面及 3 个 `net.minecraft.*` 桥接类已落地 |
-| 构建与测试 | `./gradlew check` **BUILD SUCCESSFUL**；`./gradlew test` **105 个单元测试全过**（10 个测试类，0 fail / 0 skip） |
+| mod 主体 | `src/` 下 **46 个 `.java`**；协议层、嵌套传输、按键闸门、视角手势、GUI 指针与焦点导航、配置界面及 3 个 `net.minecraft.*` 桥接类已落地 |
+| 构建与测试 | `./gradlew check` **BUILD SUCCESSFUL**；`./gradlew test` **121 个单元测试全过**（11 个测试类，0 fail / 0 skip） |
 | 发布产物 | 主 jar `build/libs/controllergtnh-<version>.jar`；`META-INF/controllergtnh/` 下 transport jar、hid4java、JNA 布局完整，`shadow/com/sun/jna` 计数为 0 |
 
 ---

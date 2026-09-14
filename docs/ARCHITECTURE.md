@@ -94,7 +94,7 @@ src/main/java/net/minecraft/client/gui/
 
 ## 5. 测试
 
-`src/test/java` 下 **10 个测试类、105 个 `@Test`**，全部为纯 JVM 单元测试（不启 MC、不需硬件）：
+`src/test/java` 下 **11 个测试类、121 个 `@Test`**，全部为纯 JVM 单元测试（不启 MC、不需硬件）：
 
 | 测试类 | 覆盖 |
 |---|---|

@@ -16,7 +16,7 @@ cd /home/oyxl/Projects/Controller-GTNH
 ./gradlew test
 ```
 
-`spotlessApply` 必须先执行，否则 `:spotlessJavaCheck` 会红。单元测试共 **105 个**，不需要
+`spotlessApply` 必须先执行，否则 `:spotlessJavaCheck` 会红。单元测试共 **121 个**，不需要
 Minecraft 或硬件。当前版本在 `build.gradle.kts` 显式声明，然后把主 jar 部署到 Windows：
 
 ```bash
