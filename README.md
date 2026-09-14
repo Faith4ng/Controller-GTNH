@@ -71,13 +71,13 @@ Minecraft **1.7.10 / Forge** 的游戏手柄支持 mod，首发目标设备为 *
 | E1 Steam 共存 | **PASS 已结案**——5281 帧 @266.4 Hz，与关 Steam 时逐项一致 |
 | E2 协议驱动 | **PASS 多轮**——Windows 5 轮 + Linux 真机端到端 261.6 Hz |
 | E3 jInput 枚举 | **未开始**（环境已就绪：Xbox 手柄 + Windows）|
-| E4 嵌套传输 | **PASS**（hid4java 分支；Panama 分支与 runClient 目录形态未验）|
+| E4 嵌套传输 | **PASS**（hid4java 分支；Panama 分支未验）|
 | E5 工具链 | **PASS**——reobf jar 在真 vanilla Forge 1.7.10 + JDK 8 上加载并连续运行 8 分钟 |
 | E6 触觉窗口 | 工具已就位，实验未跑 |
 | E7 JNA 隔离 | **CLOSED**——隔离 hid4java、共享游戏侧 JNA |
 | mod 代码 | 协议层 / 嵌套传输 / 按键注入 / 视角手势 / GUI 指针与焦点导航 / 配置界面 均已落地 |
 
-`./gradlew check` green，**121 个单元测试全过**。开发流程 = **WSL 侧构建与单测 + Windows 侧 `runClient25` 迭代 + PrismLauncher 验收**（见 `docs/TOOLCHAIN.md` §十一）。
+`./gradlew check` green，**121 个单元测试全过**。开发流程 = **WSL 侧构建与单测 + Windows 侧 PrismLauncher 测试**（主测试实例为轻量 Java 25 实例，见 `docs/TOOLCHAIN.md` §十一）。
 
 **承诺范围：只承诺做到 T1（MVP）**；T2/T3 各为独立可停点。个人项目，无维护承诺——协议逆向自 SDL，Valve 固件更新可能随时破坏兼容性。
 
@@ -94,7 +94,7 @@ MIT（见 `LICENSE`）。
 | **现代化（首选）** | `GTNewHorizons/ExampleMod1.7.10` 的 **starter.zip**（⚠️ `GTNHModTemplate` 不存在；也不要 clone ExampleMod 仓库本身） | Gradle 9.3.1 + **JDK 25** + RetroFuturaGradle/GTNHGradle，`enableModernJavaSyntax=jabel` → Java 8 字节码 |
 | vanilla | 手写 FG 工程 | JDK 8 + Gradle **4.4.1** + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack） |
 
-2026-09-15 起，日常流程为：**WSL 侧开发、构建、测试**（`./gradlew spotlessApply build` + `./gradlew test`）；**Windows 侧 PrismLauncher 双实例测试**（vanilla Forge + JDK 8、GTNH + lwjgl3ify）。细节见 `docs/TOOLCHAIN.md` §十一。
+2026-09-15 起，日常流程为：**WSL 侧开发、构建、测试**（`./gradlew spotlessApply build` + `./gradlew test`），产物投放到 **Windows 侧的轻量 Prism 主测试实例**。**不使用 Gradle 开发客户端**（`runClient25`）——同配置下它在这台机器上只有约 23fps，而 Prism 实例约 100fps。细节见 `docs/TOOLCHAIN.md` §十一。
 
 - Forge `10.13.4.1614`（1.7.10，下载页仍在线）；Mixin 经 **UniMixins**
 - 1.7.10 自带依赖（已核实）：`org.lwjgl.lwjgl:lwjgl:2.9.1`、`net.java.jinput:jinput:2.0.5`（含三平台 natives）
@@ -110,6 +110,6 @@ MIT（见 `LICENSE`）。
 1. **E3**（jInput 三状态枚举，裁决 `JInputBackend` 去留）——环境已就绪
 2. **E6**（触觉开/关窗口实验，探针 `--rumble-at` 已就绪，需 Windows）
 3. `docs/MANUAL-TEST.md` 的剩余人工验收（真手柄端到端已由 E5 会话顺带跑通）
-4. E4 收尾（Panama 分支 + `runClient` 目录形态）
+4. E4 收尾（Panama 分支）
 
 进度与已完成部分见 `docs/EXPERIMENTS.md` 与 `docs/DECISIONS.md` 的“实现进度（2026-09-15）”表。

@@ -57,7 +57,7 @@
 - 起步（现代化侧，由用户执行，不属长构建但首次确实耗时）：解压 starter.zip → 改
   `gradle.properties`（modName/modId/modGroup）+ `LICENSE-template`→`LICENSE` +
   `src/main/java/com/myname/mymodid/` 包名与 Tags → `git init` + 首 commit（版本号取
-  git tag）→ `./gradlew build` → `./gradlew runClient25`。
+  git tag）→ `./gradlew build`。
 - 约：首次构建**必须联网**（Gradle 9.3.1 / MCP / MC jar / Forge / mappings / JDK25 toolchain），
   `--offline` 首次必然失败。
 - **待验（E5）**：starter/RFG 产出的 jar 能否在 vanilla Forge 1.7.10 + Java 8 上加载。
@@ -94,7 +94,7 @@
 | B2 | **实质已解** | E1 已 PASS，证明 Steam Input 接管时裸 HID 仍可共存；`ConflictGuard` 不再是必要前提 | `docs/EXPERIMENTS.md:26-32`；最终结果见 `docs/findings-E2.md:232-235` |
 | B3 | **实质已解** | E2 多轮已证触控板原始坐标、IMU 与触觉能力可用 | `docs/EXPERIMENTS.md:48-73,141-163` |
 | B4 | **未解** | T4（Steamworks glyph）是否立项；非 Steam appid 初始化未验 | `docs/EXPERIMENTS.md:192` |
-| B5 | **已解** | 嵌套 jar + 私有 loader 的 hid4java 分支 E4 PASS；Panama 与 `runClient` 目录形态仍待收尾 | `docs/EXPERIMENTS.md:87-141` |
+| B5 | **已解** | 嵌套 jar + 私有 loader 的 hid4java 分支 E4 PASS；Panama 分支仍待收尾 | `docs/EXPERIMENTS.md:87-141` |
 | B6 | **已解** | E5 PASS：reobf jar 在真 vanilla Forge 10.13.4.1614 + JDK 8 加载并连续运行 → **可只养一套工具链**，FG1.2.11 工程不再必需 | `docs/EXPERIMENTS.md` E5 |
 
 ## 实现进度（2026-09-15）
@@ -107,7 +107,7 @@
 | Panama FFM 传输层 | Windows 真机 E2 已通过；Linux **真机已证损坏**：`HIDIOCSFEATURE` 抛异常，errno 读取亦有误。发布版不采用 |
 | hid4java 传输层 | **Windows 与 Linux 真机均通过**，现为所有发布版本默认路径 |
 | **E3 jInput 枚举** | **未开始**；Windows + Xbox 手柄环境已就绪 |
-| **E4 嵌套传输** | **PASS（hid4java 分支）**；跨 loader 接口、嵌套 JNA 原生加载与 Linux LiveRead 已通过。Panama 分支及 `runClient` 目录形态未验 |
+| **E4 嵌套传输** | **PASS（hid4java 分支）**；跨 loader 接口、嵌套 JNA 原生加载与 Linux LiveRead 已通过。Panama 分支未验 |
 | **E5 工具链** | **PASS**：reobf 主 jar 在真 Windows vanilla Forge 10.13.4.1614 + JDK 8.0_51 上加载、初始化并连续运行 8 分钟（116784 帧，零类加载错误，真手柄；证据 `logs/fml-client-1.log`）|
 | **E6 `0x44` 触觉窗口** | `--rumble-at` 工具已就位，实验未跑 |
 | **E7 JNA 隔离** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA；`TransportPolicy` + 6 项测试已固化 |

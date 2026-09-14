@@ -7,13 +7,13 @@
 | **E1** | **PASS，已结案**：Steam 共存成立；5281 帧 `0x42` @ 266.4 Hz，与关闭 Steam 时逐项一致 | `docs/findings-E2.md` §六 |
 | **E2** | **PASS，多轮通过**：Windows 至少 5 轮；Linux 真机端到端 **261.6 Hz** | `docs/findings-E2.md`；本文 E4 Linux 真机结果 |
 | **E3** | **未开始**；Xbox 手柄 + Windows + Steam 三态环境已就绪 | 本文 E3 |
-| **E4** | **PASS（hid4java 分支）**：本地嵌套 jar 冒烟及 Linux 真机均通过；Panama 分支与 `runClient` 目录形态仍待验证 | 本文 E4；`experiments/e4-nested-transport/` |
+| **E4** | **PASS（hid4java 分支）**：本地嵌套 jar 冒烟及 Linux 真机均通过；Panama 分支仍待验证 | 本文 E4；`experiments/e4-nested-transport/` |
 | **E5** | **PASS**：reobf 主 jar 在真 Windows vanilla Forge 10.13.4.1614 + JDK 8.0_51 上加载、初始化并连续运行 8 分钟（116784 帧，零类加载错误）| 本文 E5；`logs/fml-client-1.log` |
 | **E6** | **工具已就位，实验未跑**：`0x44` 触觉窗口待实测 | 本文 E6 |
 | **E7** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA | 本文 E7；`docs/findings-JNA.md` |
 **E2 遗留**：`0x7B` 未知报告未命名；四元数量纲未确认；触觉未分通道；有线 `1302` 未对照。
 
-**后续顺序**：E3 → E6；E4 仅余 Panama 分支与 `runClient` 目录形态验证（真手柄端到端已由 E5 的真机会话顺带完成）。
+**后续顺序**：E3 → E6；E4 仅余 Panama 分支验证（真手柄端到端已由 E5 的真机会话顺带完成）。
 
 ### 探针当前能力（`experiments/triton-probe/`）
 
@@ -148,9 +148,7 @@ dispatch 库。它走的是 JNA 里硬编码的 `"/com/sun/jna/" + RESOURCE_PREF
 `ClassCastException` 没有发生），且它的 Class 确实来自嵌套 loader。`devices = 0` 属预期——WSL
 看不到 USB，`enumerate()` 走到 hidapi 但不报错本身就是结论。
 
-**尚未验证**：Panama 分支（`java.lang.foreign`，需 JDK 22+ 与真实 runClient）；以及
-`runClient` 里的目录形态（`build/resources/main`），因为该形态同样携带嵌套 jar，理论上与 jar
-形态同路径，但仍需一次实机确认。
+**尚未验证**：Panama 分支（`java.lang.foreign`，需 JDK 22+）。
 
 ### E4 结果（Linux 真机，WSL + usbipd-win）：**PASS**，并暴露两个隐患
 

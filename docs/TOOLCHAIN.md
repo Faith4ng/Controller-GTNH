@@ -183,110 +183,75 @@ if (configuration.relocateShadowedDependencies) {                            // 
 一起回滚了**。原因：把"我提交的版本"当成了"我的最新版本"。
 规矩：撤销他人覆盖前先 `git stash` 或先把自己的工作提交；或者只对**确认被改**的文件做 checkout。
 
-## 十一、开发与测试工作流（2026-09-15 修订：WSL 构建 + Windows dev 迭代 + Prism 验收）
+## 十一、开发与测试工作流（2026-09-15 修订：WSL 构建 + 轻量 Prism 验证）
 
-四层环境，各管一段，**不互相替代**：
+两层，**不用 Gradle 开发客户端**：
 
 | 层 | 位置 | 职责 |
 |---|---|---|
 | **WSL** | `/home/oyxl/Projects/Controller-GTNH` | 编辑、`spotlessApply build`、**121 个**纯 JVM 单元测试 |
-| **Windows dev** | `C:\Users\user\Desktop\Controller-GTNH-dev`（GitHub private 同步） | **主开发环境**：`runClient25`，真手柄 / 真 GPU / 可断点 |
-| **最小 Prism** | 轻量 Java 25 实例（lwjgl3ify 3.0.33） | **里程碑验收**：reobf jar + production classloader |
-| **完整 GTNH** | `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 发布前整合包冲突验证（启动慢，不日常用） |
+| **轻量 Prism（主测试）** | 实例 `Controller-GTNH-Lightweight-Java25-0.5.1` | 手感、行为、GUI、真手柄验证 |
+| **完整 GTNH** | `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 发布前整合包冲突验证（启动慢，不常用） |
 
-### WSL：构建与单元测试
+### 为什么不用 `./gradlew runClient25`
+
+同一个项目里 `runClient25` 在这台机器上只有 **~23fps**，而配置相同的轻量 Prism 实例有 **~100fps**。
+逐项排除的结果：
+
+| 假设 | 结论 | 依据 |
+|---|---|---|
+| GPU / 驱动 / 软件渲染 | 排除 | 两边都是 Intel Arc 140V + OpenGL 4.6.0 |
+| 显存 / 堆 / GC | 排除 | 453MB / 6144MB，远未吃紧 |
+| VSync 量化 | 排除 | 关闭 VSync 后仍 19–23fps |
+| 缺少 Angelica 等渲染优化 mod | 排除 | 轻量实例同样只有 vanilla 渲染路径，却 94–117fps |
+| JetBrains Runtime | 排除 | 把轻量实例换成同一个 JBR 25.0.4.1，仍 94fps |
+| lwjgl3ify / LWJGL 版本 | 排除 | 升到 `3.0.31 + LWJGL 3.4.2+13` 后帧率不变 |
+| 构建来源（WSL vs Windows） | 排除 | 两个 checkout 的 jar sha256 逐字节相同 |
+| 启动方式 / classpath 规模 | 排除 | 只影响启动耗时；两条路径都走 RFB `MainStartOnFirstThread` |
+
+剩下的差异只有**反编译重编译的 Minecraft**（`build/rfg/recompiled_minecraft-1.7.10.jar`）与 dev
+独有的 Hodgepodge / GTNHLib / GTNHExtLib，两者都无法在不破坏 dev 环境的前提下单独排除。
+
+23fps 不足以判断右摇杆手感，所以测试主路径移到 Prism 实例。`runClient25` 需要单步调试时仍可用，
+但**它不是验收环境**。
+
+### 迭代循环
 
 ```bash
+# WSL：构建并部署到主测试实例
 cd /home/oyxl/Projects/Controller-GTNH
 ./gradlew spotlessApply build
-./gradlew test
-```
-
-`spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **121 个**纯 JVM
-测试（11 个测试类），不需要 Minecraft 或手柄。当前主产物是 `build/libs/controllergtnh-<version>.jar`，版本在 `build.gradle.kts` 显式声明。
-
-### 两个 checkout 的同步
-
-主线仓库是 **GitHub private**：`https://github.com/Faith4ng/Controller-GTNH`（`origin`）。
-WSL 侧 commit 后 push，Windows 侧 pull。
-
-**`v0.0.1` tag 不是 mod 版本，它只是一个“存在即可”的占位 tag。** GTNHGradle 的 `GitVersionModule`
-硬性要求仓库至少有 1 个 tag，否则构建直接失败（`This mod must be version controlled by Git AND
-the repository must provide at least one Git tag`）。真正的版本号来自 `build.gradle.kts` 的显式
-`version`（见 §四），与 tag 无关：
-
-```
-controllergtnh-v0.0.1-master.1+a7682b97e1-dirty.jar   # 旧：tag 推导时期残留
-controllergtnh-0.5.1.jar                              # 现在：显式声明
-```
-
-所以 Windows clone 后的 `git tag --list` 看到 `v0.0.1` 是**正常的**——那一步验证的是“clone 有没有把
-tag 带下来”，不是“版本号对不对”。
-
-- 两个 clone **不共享 working tree**（OneDrive 目录禁放）；两侧 `~/.gradle` 与 `run/` 各自独立，但**不要同时在两端跑 Gradle**。
-- 两侧 `version` 串必须一起 bump，否则会拿旧 jar 测新代码（§八 的老教训）。
-
-### Windows dev：主开发环境
-
-```powershell
-cd C:\Users\user\Desktop\Controller-GTNH-dev
-git fetch --all --tags     # 首次 clone 若早于 tag 推送，需要这一步
-git pull
-.\gradlew.bat spotlessApply build
-.\gradlew.bat runClient25
-```
-
-`runClient25` 会自己下载它需要的 JDK 25 toolchain（JetBrains JBR，约百 MB），**不需要手工装 JDK 25**；
-首次会慢，之后走缓存。控制台里的中文乱码（javac 的“某些输入文件使用或覆盖了已过时的 API”变成方块字）
-是 Windows 控制台代码页与 javac 的 UTF-8 输出不匹配，内容只是反编译 MC 的提示，不影响构建。
-
-构建日志会提示 `Build script update from 2.0.20 to 2.0.29 available`：**不要手动升级**（§三已锁定版本策略）。
-
-**主命令是 `runClient25`，不是 `runClient`。** GTNHGradle 的 `ModernJavaModule` 给 `runClient25`
-注入 lwjgl3ify + Hodgepodge + 现代 JVM 参数，运行在 **Java 25 + LWJGL3 + `org.lwjglx` 兼容层**上，
-与玩家在 GTNH 里的实际路径同构；`runClient` 是 **Java 8 + LWJGL2** 的老基线。
-
-日常开发以 `runClient25` 为准；`runClient` 只作 **Java 8 / LWJGL2 对照**，用来判断某个行为是不是
-兼容层引入的。任务清单（`./gradlew tasks --all` 实测）：
-
-```
-runClient      Runs the deobfuscated client with your mod
-runClient17    Runs the modded client using modern Java, lwjgl3ify and Hodgepodge
-runClient21    Runs the modded client using modern Java, lwjgl3ify and Hodgepodge
-runClient25    Runs the modded client using modern Java, lwjgl3ify and Hodgepodge
-runObfClient   Runs the Forge obfuscated client with your mod
-```
-
-`run/` 和 `gradle.properties` 中的 `runClientWorkingDirectory` 保持不动。dev 环境的游戏目录是 `run/`。
-
-**dev 环境能证什么、不能证什么**：`runClient25` 仍是 deobfuscated + Gradle 拼的 classpath，
-它证不了 reobf 字节码、Prism 的 `mods/` 扫描与组件栈（RFB / UniMixins 加载顺序）。
-凡属"分发物在玩家路径上是否成立"的问题，一律升级到 Prism 验收，不允许用 dev 绿灯代替。
-
-### Prism 验收
-
-以下路径相对实例根；含用户名 `user` 的路径是本机布局，其他人必须替换成自己的 PrismLauncher 安装位置。
-
-| 实例 | 环境 | 用途 |
-|---|---|---|
-| `...\instances\1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify；游戏目录 `minecraft\` | **vanilla 基线**；E5 后半实验环境 |
-| `...\instances\GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 243 个 mod；lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1**；游戏目录 `.minecraft\` | 完整 GTNH，发布前验证 |
-
-**轻量 Java 25 验收实例**：Prism 实例名 `Controller-GTNH-Lightweight-Java25-0.5.1`，游戏目录
-`.minecraft\`，由 lwjgl3ify 官方 multimc 模板（3.0.33）+ UniMixins 0.3.1 + 本 mod 的 reobf jar 组成，
-不含 GTNH 的 243 个 mod，启动远快于完整包，但保留 lwjgl3ify 组件栈与 Java 25（`JavaVersion=25.0.1`）。
-它**不是** ExampleMod 的 deobf `runClient`，而是等价于生产运行时的最小实例。
-
-```bash
-# 从 WSL 部署 reobf jar 到轻量验收实例（保留版本号，便于确认手里是哪一版）
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
 DST="/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods"
-rm -f "$DST"/controllergtnh-*.jar          # 先清旧版，避免两个 jar 同时被加载
+rm -f "$DST"/controllergtnh-*.jar                    # FML 会同时加载两个版本，必须先清旧
 cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
 ```
 
-注意该实例用 `.minecraft/`，vanilla 实例用 `minecraft/`——两种都是 Prism 合法布局（`gameRoot()` 的
-判定顺序），照原样各投各的即可。部署路径已从 WSL **实测可写**。
+`spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **121 个**纯 JVM
+测试（11 个测试类），不需要 Minecraft 或手柄。产物是 `build/libs/controllergtnh-<version>.jar`，
+版本在 `build.gradle.kts` 显式声明。然后在 PrismLauncher 启动主测试实例。
+
+主线仓库是 **GitHub private**：`https://github.com/Faith4ng/Controller-GTNH`（`origin`）。`v0.0.1` tag
+是 GTNHGradle 硬性要求的存在性占位 tag，**不是 mod 版本**——真正的版本号来自 `build.gradle.kts`
+的显式 `version`（见 §四）。
+
+### 实例布局
+
+含用户名 `user` 的路径是本机布局，其他人必须替换成自己的 PrismLauncher 安装位置。
+
+| 实例 | 环境 | 用途 |
+|---|---|---|
+| `Controller-GTNH-Lightweight-Java25-0.5.1` | lwjgl3ify 官方 multimc 模板 **3.0.33** + UniMixins 0.3.1 + 本 mod 的 reobf jar；LWJGL 3.4.2；游戏目录 `.minecraft\` | **主测试实例** |
+| `1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify；游戏目录 `minecraft\` | **vanilla 基线**；E5 后半实验环境 |
+| `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 243 个 mod；lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1**；游戏目录 `.minecraft\` | 完整 GTNH，发布前验证 |
+
+轻量实例**不是** ExampleMod 的 deobf `runClient`，而是等价于生产运行时的最小实例：跑真 reobf jar、
+真 RFB 组件栈、真 `mods/` 扫描，启动远快于完整包。注意它用 `.minecraft/`，vanilla 实例用
+`minecraft/`——两种都是 Prism 合法布局（`gameRoot()` 的判定顺序），照原样各投各的。
+
+已实测：该实例上 `[ControllerGTNH]: Controller in use: 28DE:1302 Steam Controller` 与
+`Transport ready: hid4java-0.8.0 (using the bundled JNA)` 均正常，即 Steam Controller 2026 的
+Triton 协议与嵌套 JNA 传输在 Java 25 + lwjgl3ify 生产栈上工作正常。
 
 以下路径相对实例的游戏目录（vanilla 实例是 `minecraft\`，GTNH 与轻量实例是 `.minecraft\`）：
 
@@ -308,9 +273,9 @@ Windows 侧有真实 GPU 和手柄，实际手感以 Windows 测试为准。
 | 问题类型 | 在哪里裁决 |
 |---|---|
 | 协议解析、状态机、几何计算 | WSL 单元测试 |
-| 真手柄枚举、触觉窗口、GUI 手感（E3 / E6） | Windows dev `runClient25`，**但最终 PASS 需在最小 Prism 复验** |
-| reobf 字节码、嵌套 jar 加载、production classloader | 最小 Prism |
+| 真手柄枚举、触觉窗口、GUI 手感（E3 / E6） | 轻量 Prism 主测试实例 |
+| reobf 字节码、嵌套 jar 加载、production classloader、`mods/` 扫描 | 轻量 Prism（它跑的就是发布形态） |
 | 与其他 GTNH mod 的冲突、整合包级兼容 | 完整 GTNH |
 
-E3（jInput 三状态枚举）与 E6（触觉窗口）在 `runClient25` 中开发调试，但**只有最小 Prism 复验通过后才算 PASS**——
-E3 的对象是输入设备枚举，而 lwjgl3ify 恰好会改写输入层，dev 环境的结论不能外推。
+E3（jInput 三状态枚举）与 E6（触觉窗口）在主测试实例上进行；它跑的是 lwjgl3ify 的
+`org.lwjglx` 兼容层，与玩家在 GTNH 里经过的输入路径一致，结论可以直接外推。

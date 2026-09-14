@@ -17,20 +17,26 @@ cd /home/oyxl/Projects/Controller-GTNH
 ```
 
 `spotlessApply` 必须先执行，否则 `:spotlessJavaCheck` 会红。单元测试共 **121 个**，不需要
-Minecraft 或硬件。当前版本在 `build.gradle.kts` 显式声明，然后把主 jar 部署到 Windows：
+Minecraft 或硬件。当前版本在 `build.gradle.kts` 显式声明，然后把主 jar 部署到 Windows 的
+**主测试实例**（轻量 Java 25 + lwjgl3ify）：
 
 ```bash
-cp build/libs/controllergtnh-$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts).jar \
-   /mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/1.7.10/minecraft/mods/controllergtnh.jar
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
+DST="/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods"
+rm -f "$DST"/controllergtnh-*.jar          # FML 会同时加载两个版本，必须先清旧
+cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
 ```
 
-该目标路径已从 WSL **实测可写**。注意 PrismLauncher OneSix 布局是 `minecraft/`，
-**不是 `.minecraft/`**。以上包含用户名 `user` 的路径是本机布局；其他人必须替换成自己的
-PrismLauncher 安装位置。
+该目标路径已从 WSL **实测可写**。轻量实例用 `.minecraft/`，vanilla 实例用 `minecraft/`——
+两种都是 Prism 合法布局，照原样各投各的。以上包含用户名 `user` 的路径是本机布局；其他人必须
+替换成自己的 PrismLauncher 安装位置。
 
-部署后到 Windows 打开 PrismLauncher，启动 **`1.7.10`** 实例。它是本项目的 vanilla 基线：
-Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4，无 lwjgl3ify。
+部署后到 Windows 打开 PrismLauncher，启动 **`Controller-GTNH-Lightweight-Java25-0.5.1`**，
 按本文开头的方法启用假后端，进入世界后从 §一逐项验收。
+
+`1.7.10` 实例（Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4，无 lwjgl3ify）
+是 **vanilla 基线**，只在需要复核 Java 8 / LWJGL2 行为时使用；完整 GTNH 实例用于发布前的整合包
+兼容验证。三者分工见 `docs/TOOLCHAIN.md` §十一。
 
 **mod jar 改动后必须重启游戏再验；在 Mods → Config 界面修改配置则立即生效，不需要重启。**
 
