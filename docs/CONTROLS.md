@@ -91,6 +91,7 @@ Valve 沿用了 Steam Deck 那一套命名（肩键 L1/R1、扳机 L2/R2、背�
 | 输入 | 作用 |
 |---|---|
 | **右触控板 / 右摇杆** | 移动光标。走的是真实系统指针，所以悬停提示、按钮高亮、点击判定都是游戏自己的行为 |
+| **（辅助光标）** | 光标外面套一个白圈，靠近按钮或背包格子时会被**轻轻**吸过去。吸力只有摇杆速度的约 **13%**，所以随时推得动、走得开。关掉 `assistedCursor` 即恢复普通箭头 |
 | **A** / **右触控板按下** | 左键点击；**按住并移动**可以拖拽物品 |
 | **B** | Esc：关闭界面（走界面自己的逻辑，包括"确认退出"这类对话框） |
 | **Menu** | 同上 —— 所以在暂停菜单里按 Menu 就是关掉它 |
@@ -114,6 +115,8 @@ Valve 沿用了 Steam Deck 那一套命名（肩键 L1/R1、扳机 L2/R2、背�
 | movement | `sprintThreshold` | 0.90 | 上面那个"外圈"从多少幅度开始算 |
 | look | `lookSpeed` | 1.0 | 视角速度倍率（叠加在原版鼠标灵敏度之上，不是替换） |
 | look | `guiCursorSpeed` | 1.0 | 界面里光标的移动速度 |
+| look | `assistedCursor` | **true** | 辅助光标：画一个圆环，并让光标**微弱地**被附近的按钮 / 格子吸引。关掉就回到原来的普通箭头 |
+| look | `snapRadius` | 26.0 | 距离目标多少 GUI 像素以内开始吸附 |
 | look | `invertY` | false | 上下反转 |
 | look | `preferTrackpad` | true | 触控板优先；关掉则只用右摇杆 |
 | feedback | `haptics` | true | 受伤时震动 |
@@ -140,4 +143,6 @@ Valve 沿用了 Steam Deck 那一套命名（肩键 L1/R1、扳机 L2/R2、背�
 | 某个键不对 | 打开 `debug.logDiagnostics`，看 `input: buttons seen=0x...` 里有没有出现对应的位 |
 | 方向是反的 | 跑 `experiments/e4-nested-transport/AxisCheck`（见那里的说明），它会逐个轴报数值 |
 | 视角太灵 / 太钝 | 调 `look.lookSpeed`；界面里太快就调 `look.guiCursorSpeed` |
+| 吸附太强 / 太弱 / 想关掉 | `look.snapRadius`（想关就把 `look.assistedCursor` 设为 false） |
+| 白圈和系统箭头重叠看着乱 | 同上关掉，或者在 Steam 输入配置里把手柄的鼠标模式关掉 |
 | Linux 上打不开设备 | 装 `tools/wsl-usb-setup.sh` 里那条 udev 规则，`/dev/hidraw*` 默认只有 root 能开 |
