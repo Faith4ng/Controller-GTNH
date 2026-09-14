@@ -123,6 +123,10 @@ public final class ControllerInputHandler {
         }
         previousButtons = s.buttons;
 
+        // Before sampling, not after: closing a screen must not queue an inventory press, because
+        // the isPressed() loop that opens the inventory runs later in this same tick, and a queued
+        // press cannot be recalled once it is there.
+        applyInventoryToggle(mc, s, guiOpen);
         keys.setInventorySuppressed(suppressInventory);
         keys.sample(s, settings, !guiOpen);
         keys.commit();
@@ -134,7 +138,9 @@ public final class ControllerInputHandler {
             // A screen owns the pointer and the camera must stay put: turning the view behind an
             // open inventory is exactly the kind of thing that makes a controller feel broken.
             look.reset();
-            guiNav.update(mc, s, settings, 0.05f);
+            // Buttons only here; the pointer is moved from onRenderTick so it keeps up with the
+            // mouse instead of stepping twenty times a second.
+            guiNav.update(mc, s);
         } else {
             guiNav.reset();
             if (!inWorld) {
@@ -144,7 +150,6 @@ public final class ControllerInputHandler {
             // second is a visibly steppy camera while the mouse runs at frame rate.
         }
         applyMenuToggle(mc, s, guiOpen);
-        applyInventoryToggle(mc, s, guiOpen);
         maybeLogDiagnostics(s);
     }
 
@@ -164,7 +169,12 @@ public final class ControllerInputHandler {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc == null || mc.thePlayer == null || mc.currentScreen != null || !mc.inGameHasFocus) {
+        if (mc == null || mc.thePlayer == null) {
+            lastRenderMs = 0L;
+            return;
+        }
+        boolean inGui = mc.currentScreen != null;
+        if (!inGui && !mc.inGameHasFocus) {
             lastRenderMs = 0L;
             return;
         }
@@ -175,7 +185,12 @@ public final class ControllerInputHandler {
         if (seconds <= 0f || seconds > 0.1f) {
             seconds = 0.016f; // after a stall, do not lurch
         }
-        applyLook(mc, backend.state(), seconds);
+        if (inGui) {
+            // Same reason as the camera: the pointer has to move on the frame.
+            guiNav.updatePointer(mc, backend.state(), settings, seconds);
+        } else {
+            applyLook(mc, backend.state(), seconds);
+        }
     }
 
     /**
@@ -344,13 +359,16 @@ public final class ControllerInputHandler {
             return;
         }
         menuWasDown = menu;
-        // Closing a screen belongs to the GUI navigator, because going through the screen's own
-        // escape handling is what keeps "are you sure" prompts working. Doing it here as well made
-        // the pause menu appear and vanish again on a single press.
-        if (!menu || guiOpen) {
+        if (!menu) {
             return;
         }
-        if (mc.inGameHasFocus && mc.thePlayer != null) {
+        // One press, one edge, and only this method sees it -- the GUI navigator no longer looks at
+        // Menu at all, so a single press cannot both open the screen and close it again.
+        if (guiOpen) {
+            // Ask the screen to close itself rather than clearing it, so "are you sure" prompts
+            // still get their say.
+            ControllerGtnhGuiBridge.key(mc.currentScreen, '\0', 1);
+        } else if (mc.inGameHasFocus && mc.thePlayer != null) {
             mc.displayGuiScreen(new GuiIngameMenu());
         }
     }

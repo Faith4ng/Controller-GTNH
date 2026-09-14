@@ -61,22 +61,45 @@ public final class GuiNavigator {
      * @param dtSeconds how much time this tick covers, so stick-driven movement does not depend on
      *                  frame rate
      */
-    public void update(Minecraft mc, ControllerState s, ControllerSettings cfg, float dtSeconds) {
+    /** Buttons, clicks and escape. Called once per tick, like the actions they stand for. */
+    public void update(Minecraft mc, ControllerState s) {
         GuiScreen current = mc.currentScreen;
         if (current == null) {
             reset();
             return;
         }
         if (current != screen) {
-            screen = current;
-            cursor.centre(current.width, current.height);
-            pushPointerToWindow(mc, current);
+            enter(mc, current);
         }
-
-        movePointer(mc, current, s, cfg, dtSeconds);
         handleClick(current, s);
         handleEscape(current, s);
         handleScroll(current, s);
+    }
+
+    /**
+     * The pointer, called once per rendered frame.
+     *
+     * <p>
+     * Splitting this out is the point: a pointer that moves twenty times a second while the mouse
+     * glides at sixty reads as broken, even though the controller reports at 250 Hz. Buttons stay
+     * on the tick, because the scroll repeat timers below count ticks.
+     */
+    public void updatePointer(Minecraft mc, ControllerState s, ControllerSettings cfg, float dtSeconds) {
+        GuiScreen current = mc.currentScreen;
+        if (current == null) {
+            padTracked = false;
+            return;
+        }
+        if (current != screen) {
+            enter(mc, current);
+        }
+        movePointer(mc, current, s, cfg, dtSeconds);
+    }
+
+    private void enter(Minecraft mc, GuiScreen current) {
+        screen = current;
+        cursor.centre(current.width, current.height);
+        pushPointerToWindow(mc, current);
     }
 
     /** Forget the gesture and any held button, e.g. when the GUI closes or the pad disconnects. */
@@ -108,13 +131,16 @@ public final class GuiNavigator {
                 // between its halves; read a jump as "not a drag" rather than a teleport.
                 if (Math.abs(padDx) <= 0.5f && Math.abs(padDy) <= 0.5f) {
                     dx = padDx * GuiCursor.PIXELS_PER_SWEEP * (float) cfg.guiCursorSpeed;
-                    dy = -padDy * GuiCursor.PIXELS_PER_SWEEP * (float) cfg.guiCursorSpeed;
+                    // No negation: GuiCursor.move *adds* dy to a screen coordinate, and the pad already
+                    // reports screen-style Y (larger is further down), so a finger moving up
+                    // yields the negative dy the cursor needs.
+                    dy = padDy * GuiCursor.PIXELS_PER_SWEEP * (float) cfg.guiCursorSpeed;
                 }
             }
         } else {
             padTracked = false;
             float stickX = s.stickRightX;
-            float stickY = -s.stickRightY;
+            float stickY = s.stickRightY; // screen-style Y, same as the pad path above
             if (Math.sqrt(stickX * stickX + stickY * stickY) > STICK_DEADZONE) {
                 dx = stickX * GuiCursor.PIXELS_PER_SECOND * (float) cfg.guiCursorSpeed * dtSeconds;
                 dy = stickY * GuiCursor.PIXELS_PER_SECOND * (float) cfg.guiCursorSpeed * dtSeconds;
@@ -204,9 +230,10 @@ public final class GuiNavigator {
     }
 
     private void handleEscape(GuiScreen gui, ControllerState s) {
-        // B is "back out of this screen", and Menu does what it does in the world, so one button
-        // both opens and closes the pause menu. View is unassigned.
-        boolean down = (s.buttons & (TritonProtocol.BTN_B | TritonProtocol.BTN_MENU)) != 0;
+        // B is "back out of this screen". Menu is deliberately not handled here: one press would
+        // otherwise be seen by both this and the world-side toggle, which is what made the pause
+        // menu appear and vanish again on a single press. View is unassigned.
+        boolean down = (s.buttons & TritonProtocol.BTN_B) != 0;
         if (down && !escapeWasDown) {
             ControllerGtnhGuiBridge.key(gui, CHAR_ESCAPE, Keyboard.KEY_ESCAPE);
         }

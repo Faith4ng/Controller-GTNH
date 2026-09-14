@@ -127,7 +127,15 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         this.inventorySuppressed = suppressed;
     }
 
-    /** Let one action go right now, without waiting for the next sample to notice. */
+    /**
+     * Let one action go right now, without waiting for the next sample to notice.
+     *
+     * <p>
+     * Note what this cannot do: {@code KeyBinding.pressTime} is private and feeds the queue that
+     * Minecraft's {@code isPressed()} loops drain, so a press that was already queued cannot be
+     * recalled from here. The handler therefore decides to close a screen <i>before</i> sampling,
+     * so no press is queued in that tick at all, rather than trying to undo one afterwards.
+     */
     public void release(int slot) {
         gate.sample(slot, false);
         KeyBinding kb = bindings[slot];
