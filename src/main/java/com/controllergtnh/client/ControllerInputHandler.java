@@ -267,7 +267,7 @@ public final class ControllerInputHandler {
         if (!settings.enabled || !settings.assistedCursor || event.gui == null) {
             return;
         }
-        guiNav.drawHighlight();
+        guiNav.drawHighlight(event.gui);
     }
 
     /**

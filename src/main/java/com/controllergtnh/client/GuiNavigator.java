@@ -454,7 +454,10 @@ public final class GuiNavigator {
      * has to be restored by hand: a highlight that left texture mapping off would corrupt every
      * screen drawn after it, which is a far worse bug than a missing box.
      */
-    public void drawHighlight() {
+    public void drawHighlight(GuiScreen drawnScreen) {
+        if (drawnScreen == null || drawnScreen != screen) {
+            return;
+        }
         if (focusPlaced) {
             if (focusIsSlot) {
                 // Slots get detached inset crop marks; everything else keeps the box.
@@ -667,10 +670,26 @@ public final class GuiNavigator {
         screen = current;
         cursor.centre(current.width, current.height);
         pushPointerToWindow(mc, current);
-        focusPlaced = false;
-        pushedFocusValid = false;
+        clearHighlightState();
         lastFocusDirection = -1;
         focusRepeatCountdown = 0;
+    }
+
+    private void clearHighlightState() {
+        focusPlaced = false;
+        focusOwner = null;
+        focusIsSlot = false;
+        focusX = 0f;
+        focusY = 0f;
+        focusWidth = 0f;
+        focusHeight = 0f;
+        snapped = false;
+        snapLeft = 0f;
+        snapTop = 0f;
+        snapWidth = 0f;
+        snapHeight = 0f;
+        targets.clear();
+        pushedFocusValid = false;
     }
 
     /** Forget the gesture and any held button, e.g. when the GUI closes or the pad disconnects. */
@@ -680,7 +699,7 @@ public final class GuiNavigator {
         clickWasDown = false;
         escapeWasDown = false;
         heldButton = -1;
-        pushedFocusValid = false;
+        clearHighlightState();
         cursor.forget();
     }
 
