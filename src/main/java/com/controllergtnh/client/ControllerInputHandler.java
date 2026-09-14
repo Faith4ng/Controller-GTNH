@@ -354,7 +354,7 @@ public final class ControllerInputHandler {
      * D-pad cursor and list scrolling need synthesised key events and are not here yet.
      */
     private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
-        boolean menu = (s.buttons & TritonProtocol.BTN_MENU) != 0;
+        boolean menu = (s.buttons & TritonProtocol.BTN_RIGHT_SMALL) != 0;
         if (menu == menuWasDown) {
             return;
         }

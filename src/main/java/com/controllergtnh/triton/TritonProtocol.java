@@ -126,6 +126,27 @@ public final class TritonProtocol {
     public static final int BTN_CLICK_LEFT_TRIG = 0x08000000;
     /** Capacitive grip sensors; both were seen live while the controller was held. */
     public static final int BTN_GRIP_RIGHT_TOUCH = 0x10000000;
+
+    /*
+     * ------------------------------------------------- physical names
+     * Aliases that say where a button is, for the two whose protocol names turned out to be
+     * misleading on real hardware. These have to come after every bit above, because the aliases
+     * reference them.
+     */
+    /**
+     * The small button above the right stick.
+     *
+     * <p>
+     * Measured, and it contradicts the labels: SDL calls this bit {@code View} and the other one
+     * {@code Menu}, which is the Steam Deck arrangement -- View on the left, Menu on the right.
+     * This controller is the other way round. The owner pressed the button above the right stick,
+     * found nothing bound to it, and reported it as broken; that button is this bit. Code about
+     * this controller should say where a button <i>is</i>, because the label was wrong once
+     * already and a wrong label survives every review.
+     */
+    public static final int BTN_RIGHT_SMALL = BTN_VIEW;
+    /** The small button above the left stick. Unassigned. */
+    public static final int BTN_LEFT_SMALL = BTN_MENU;
     public static final int BTN_GRIP_LEFT_TOUCH = 0x20000000;
 
     /* ------------------------------------------------------- payload sizes */
