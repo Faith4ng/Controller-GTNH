@@ -424,21 +424,55 @@ public final class GuiNavigator {
         drawBox(snapLeft, snapTop, snapWidth, snapHeight);
     }
 
+    /**
+     * Draws the focus box.
+     *
+     * <p>
+     * Modelled on the box Minecraft draws around the selected hotbar slot: a tinted panel with a solid
+     * edge rather than the hairline this started as. That box is the right reference because every
+     * player already reads it as "this is the one you have", and a slot focus should read the same way
+     * at a glance. The tint is light enough to leave the item underneath legible, which is the point
+     * of it being a tint and not a cover.
+     *
+     * <p>
+     * The edge is four quads rather than a thick line. {@code glLineWidth} is clamped to one pixel by
+     * enough drivers that it is not something to build the one piece of UI that has to be visible out
+     * of, and a one pixel edge around a sixteen pixel slot is exactly what looked wrong before.
+     */
     private void drawBox(float left, float top, float width, float height) {
+        float pad = 1f;
+        float x = left - pad;
+        float y = top - pad;
+        float w = width + pad * 2f;
+        float h = height + pad * 2f;
+        float e = FOCUS_EDGE;
+
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glLineWidth(3f);
         Tessellator tessellator = Tessellator.instance;
-        tessellator.startDrawing(GL11.GL_LINE_LOOP);
-        tessellator.setColorRGBA_F(1f, 1f, 1f, 0.95f);
-        tessellator.addVertex(left, top, 0.0);
-        tessellator.addVertex(left + width, top, 0.0);
-        tessellator.addVertex(left + width, top + height, 0.0);
-        tessellator.addVertex(left, top + height, 0.0);
+        tessellator.startDrawingQuads();
+        rect(tessellator, x, y, w, h, FOCUS_FILL);
+        rect(tessellator, x, y, w, e, FOCUS_EDGE_COLOUR);
+        rect(tessellator, x, y + h - e, w, e, FOCUS_EDGE_COLOUR);
+        rect(tessellator, x, y + e, e, h - e * 2f, FOCUS_EDGE_COLOUR);
+        rect(tessellator, x + w - e, y + e, e, h - e * 2f, FOCUS_EDGE_COLOUR);
         tessellator.draw();
         GL11.glPopAttrib();
+    }
+
+    /** Queues one flat rectangle into an open tessellator. */
+    private static void rect(Tessellator tessellator, float x, float y, float width, float height, int argb) {
+        tessellator.setColorRGBA_F(
+            ((argb >> 16) & 0xFF) / 255f,
+            ((argb >> 8) & 0xFF) / 255f,
+            (argb & 0xFF) / 255f,
+            ((argb >>> 24) & 0xFF) / 255f);
+        tessellator.addVertex(x, y + height, 0.0);
+        tessellator.addVertex(x + width, y + height, 0.0);
+        tessellator.addVertex(x + width, y, 0.0);
+        tessellator.addVertex(x, y, 0.0);
     }
 
     /**
@@ -454,6 +488,15 @@ public final class GuiNavigator {
 
     /** Stick travel that counts as "pointing that way" for the focus. */
     private static final float FOCUS_STICK_THRESHOLD = 0.55f;
+
+    /** Tint of the focus panel, light enough to read the item under it. */
+    private static final int FOCUS_FILL = 0x50FFFFFF;
+
+    /** Colour of the focus border: near opaque, since it is the part that carries at a glance. */
+    private static final int FOCUS_EDGE_COLOUR = 0xE6FFFFFF;
+
+    /** Thickness of that border, in GUI pixels. Drawn as quads, so it is honoured. */
+    private static final float FOCUS_EDGE = 2f;
 
     private boolean snapped;
 
