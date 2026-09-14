@@ -2,9 +2,37 @@
 
 现在就能跑的是**假后端**：它不需要手柄、不需要驱动、不需要 USB，只验证"MC 这一侧接对了没有"。
 
-进游戏后打开：**Mods → 选中 "Controller GTNH" → Config → 勾上 `debug.fakeBackend` → Done**。
-改动**立即生效**，不用重启。（也可以直接改 `run/client/config/controllergtnh.cfg` 里的
-`B:fakeBackend=false`，那样要重启。）
+进游戏后打开：**Mods → 选中 "Controller GTNH" → Config → 勾上 `debug.fakeBackend` → Done**
+（推荐）。改动**立即生效**，不用重启。也可以直接改 Windows 实例下的
+`minecraft\config\controllergtnh.cfg`，把 `B:fakeBackend=false` 改为 `true`；直接改文件后要重启游戏。
+
+## 零、怎么把这一版送进游戏
+
+**不要在 WSL 里启动 MC client。** 本机 WSL 工作目录是 `/home/oyxl/Projects/Controller-GTNH`。先构建并跑完纯 JVM 单元测试：
+
+```bash
+cd /home/oyxl/Projects/Controller-GTNH
+./gradlew spotlessApply build
+./gradlew test
+```
+
+`spotlessApply` 必须先执行，否则 `:spotlessJavaCheck` 会红。单元测试共 **105 个**，不需要
+Minecraft 或硬件。当前版本为 `0.4.4`，然后把主 jar 部署到 Windows：
+
+```bash
+cp build/libs/controllergtnh-0.4.4.jar \
+   /mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/1.7.10/minecraft/mods/controllergtnh.jar
+```
+
+该目标路径已从 WSL **实测可写**。注意 PrismLauncher OneSix 布局是 `minecraft/`，
+**不是 `.minecraft/`**。以上包含用户名 `user` 的路径是本机布局；其他人必须替换成自己的
+PrismLauncher 安装位置。
+
+部署后到 Windows 打开 PrismLauncher，启动 **`1.7.10`** 实例。它是本项目的 vanilla 基线：
+Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4，无 lwjgl3ify。
+按本文开头的方法启用假后端，进入世界后从 §一逐项验收。
+
+**mod jar 改动后必须重启游戏再验；在 Mods → Config 界面修改配置则立即生效，不需要重启。**
 
 ## 一、假后端应看到什么（按顺序勾）
 
@@ -23,6 +51,10 @@
 **全部勾上 = MC 侧胶水层成立**。之后接真手柄只剩"喂进同样的 `ControllerState`"。
 
 ## 一点五、传输层已接线：先在日志里确认它起来了
+
+游戏日志在 Windows 实例的 `minecraft\logs\latest.log`，但 **mod 自己的日志（`[ControllerGTNH/]` 开头）
+只写在 `minecraft\logs\fml-client-1.log`**——找不到 `Transport ready:` 时先看这个文件。
+两个文件都可用编辑器打开，或直接看 PrismLauncher 控制台窗口。
 
 `debug.fakeBackend=false`（默认）时，启动世界后日志应出现（无需手柄）：
 
@@ -63,6 +95,9 @@ Transport ready: hid4java-0.8.0 (using the bundled JNA)
 | G8 | 非创造模式或短列表里按十字键 | 什么都不发生，不报错 |
 
 ## 二、接真手柄后追加（传输层落地之后才适用）
+
+Windows + Xbox 手柄 + Puck 环境已经就绪。手柄在 Windows 侧直连，不需要 `usbipd` 转发；
+`tools/wsl-usb-setup.sh` 仅在 WSL 内直读硬件时才需要。
 
 | # | 期望 |
 |---|---|

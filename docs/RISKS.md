@@ -1,32 +1,32 @@
 # 风险登记册
 
-状态更新于 2026-09-13（grill-me 决议后）。
+状态更新于 2026-09-13（grill-me 决议后）；**2026-09-15 回填实验结论**。
 
 | ID | 风险 | 严重度 | 可能性 | 缓解 | 状态 |
 |---|---|---|---|---|---|
-| R1 | **Steam 独占设备** → 差异化能力（触控板原始坐标/IMU/触觉）与"Deck 游戏模式 + Steam 浮层"互斥 | 高 | 中 | **D1 已降级**：Deck 游戏模式列为 Non-Goal（N8），一期目标场景一律"Steam 未运行"；E1 仍要做（若共存成立则把它升格回 goals），但**不阻塞 E2 开工**；SidecarBackend 作为逃生舱保留 | 降级，待 E1 |
-| R2 | **协议是逆向的**：0x42 布局 / feature report 语义来自 SDL 与社区逆向，非 Valve 规范；固件更新可静默改变行为（已有先例：`ValveSoftware/steam-for-linux#13251` —— 固件更新后 SC26 在游戏里失效） | 高 | 高 | 以 SDL 上游为唯一事实源并跟随；协议层做成单文件 `TritonProtocol`；E2 录制真实帧 → **快照单测**（报告长度/ID 漂移即 CI 失败，见 ARCHITECTURE §5.1）；DebugHud 暴露原始报告便于自诊 | 常态管理 |
-| R3 | Lizard Mode 8 秒看门狗 / 心跳线程失稳 → 游戏中突然变回鼠标，输入"消失" | 中 | 中 | 3s 心跳（对齐 SDL）+ 读循环 5s 无数据即重发 lizard-off + 用户可见状态指示 | 设计已含 |
-| R4 | **jInput 看不到 XInput-only 设备**（Steam Input 虚拟手柄、Xbox 手柄本体都可能枚举为空） | 中-高 | 中 | E3 裁决；**已不致命**：Xbox 手柄改走 FFM 直调 `xinput1_4.dll`，不把宝押在 JInput 上 | 待 E3 |
-| R5 | 双输入冲突：SC26 同时以 lizard 键鼠/虚拟手柄 + 我们的 vendor backend 进入 MC | 中 | 高（若 R1 判共存） | `ConflictGuard`（D1 后为防御性实现 + 可关闭）；默认只信任一个来源；DebugHud 显示来源 | 设计已含 |
-| R6 | hid4java 携带的 JNA 5.x 与 GTNH 大包内其他 mod 的 JNA 冲突 / 类加载器问题 | 中 | 中 | **主路径已消除**：Panama FFM 零第三方库、零原生二进制分发。仅 Java 8 回退基线需要实测共存（E2 附带项） | 已绕过（降级） |
-| R7 | 基线分裂：vanilla 1.7.10 = Java 8 + LWJGL2，GTNH = Java 25 + LWJGL3 | 中 | 高 | **D5 = (C) 双基线 + MR-JAR**（一个产物）；协议层与 backend 传输层严格解耦，共享约 80% 代码 | 已决，形态待 E4 |
-| R15 | **Panama FFM 只在 JDK 22+ 定稿**（21 为 preview、17 无）→ "现代化 1.7.10"若停在 17 就用不到主路径 | 中 | 高（确定性约束） | MR-JAR 的 `versions/22/` 天然对应：JDK 8–21 自动落 hid4java 回退，22+ 用 FFM；启动日志打印实际选中的 backend | 设计已含，待 E4 |
+| R1 | **Steam 独占设备** → 差异化能力（触控板原始坐标/IMU/触觉）与"Deck 游戏模式 + Steam 浮层"互斥 | 高 | 中 | 目标场景保持 Steam 未运行；E1 已证共存，该风险不再阻塞开发 | **E1 已 PASS（共存成立）**；N8 升格回 goals 仍需真 SteamOS Deck 验证 |
+| R2 | **协议是逆向的**：0x42 布局 / feature report 语义来自 SDL 与社区逆向，非 Valve 规范；固件更新可静默改变行为（已有先例：`ValveSoftware/steam-for-linux#13251` —— 固件更新后 SC26 在游戏里失效） | 高 | 高 | SDL 仅作先验；`TritonProtocol` 集中协议、快照单测检查漂移，`debug.logDiagnostics` 输出 `input: presses=[...] held=0x...` 与 `triton: seq(+1/dup/jump)=...` | 常态管理 |
+| R3 | Lizard Mode 8 秒看门狗 / 心跳线程失稳 → 游戏中突然变回鼠标，输入"消失" | 中 | 中 | 3s 心跳（`TritonBackend.LIZARD_REFRESH_MS`）+ 每 5 秒重试 + 诊断日志 | 设计已含 |
+| R4 | **jInput 看不到 XInput-only 设备**（Steam Input 虚拟手柄、Xbox 手柄本体都可能枚举为空） | 中-高 | 中 | E3 裁决；**已不致命**：Xbox 手柄改走 FFM 直调 `xinput1_4.dll`，不把宝押在 JInput 上 | 待 E3（**未开始**，环境已就绪） |
+| R5 | 双输入冲突：SC26 同时以 lizard 键鼠/虚拟手柄 + 我们的 vendor backend 进入 MC | 中 | 高（若 R1 判共存） | E1 已证共存；`ConflictGuard` 未实现，当前不再需要该组件 | 不再阻塞；防冲突组件未实现 |
+| R6 | hid4java 携带的 JNA 5.x 与 GTNH 大包内其他 mod 的 JNA 冲突 / 类加载器问题 | 中 | 中 | `TransportPolicy` 隔离 hid4java，并按父加载器是否已有 JNA 决定共享或隔离 JNA | **已闭环**：E7 结论由 `TransportPolicy` 固化（`docs/DECISIONS.md` §十八） |
+| R7 | 基线分裂：vanilla 1.7.10 = Java 8 + LWJGL2，GTNH = Java 25 + LWJGL3 | 中 | 高 | 一个主 jar 内嵌传输层依赖，并由私有 classloader 加载；E4 已验证 | **形态已定并经 E4 验证**：嵌套 jar + 私有 loader（MR-JAR 方案已被 R16 推翻） |
+| R15 | **Panama FFM 只在 JDK 22+ 定稿**（21 为 preview、17 无）→ "现代化 1.7.10"若停在 17 就用不到主路径 | 中 | 高（确定性约束） | 发布版统一走已在 Windows、Linux 真机验证的 hid4java；Panama 保留为 JDK 22+ 备选，启用前须修复 Linux 路径 | **Panama Linux 路径真机已证损坏**（`docs/EXPERIMENTS.md` E4 Linux 真机结果）；发布版全部走 hid4java |
 | R8 | 非 Steam appid 下 Steamworks 初始化不被官方支持 → glyph / action set 自动切换这条价值拿不到 | 中 | 中 | **N7 已决**：一期用自绘按键提示，不依赖 Steamworks；T4 列为可选 | 已降级 |
 | R9 | 触觉/LED 在 SC26 上的 Steamworks 路径无官方确认（文档仍写仅 VSC 支持） | 低-中 | 中 | 走裸 HID 输出报告（SDL 已证）；LED 直接放弃 | 已缓解 |
-| R10 | 模拟量移动在联机可能触发反作弊 → 服务器/UHC 场景不可用 | 中 | 中 | 抄 Controllable 先例：服务端可配置自动关 B 类注入，仅留 A 类按键 | 设计已含 |
+| R10 | 模拟量移动在联机可能触发反作弊 → 服务器/UHC 场景不可用 | 中 | 中 | 当前仅纯按键注入，摇杆做数字化；B 类与模拟量移动未实现，若后续实现再计划服务端开关 | 当前不适用（模拟量移动未实现） |
 | R11 | 需求侧单一：1.7.10 实际活跃用户几乎只有 GTNH 一圈（其他列举的包属 1.5/1.8 世代） | 中 | 高 | **D1 已定**：发布意图面向全体 1.7.10 手柄玩家（Xbox 手柄用户占多数，SC26 是差异化而非主体）；GTNH 列为必测环境 | 已缓解 |
 | R12 | macOS 完全未取证 | 低 | 中 | **N2 已决：不支持/未验证**，README 明写 | 已关闭 |
 | R13 | 老工具链的持续可用性（FG 上游已坏，靠 GTNH fork；老 maven 资源/assets 下载） | 低 | 中 | 锁死 Gradle 4.4.1 + GTNH FG fork + 首次构建后固化缓存；**D7 选择不在 CI 里真起 MC**，正面绕开这个坑 | 已缓解 |
-| R14 | Wayland/XWayland：1.7.10 的 LWJGL2 无 Wayland 后端；lwjgl3ify 自身仍有鼠标 warp bug（#215/#341） | 低 | 中 | GUI 虚拟指针在 Java 层实现，不依赖 OS 绝对指针注入（相对优势，已写进 README） | 已缓解 |
-| R16 | ~~MR-JAR 语义不被 1.7.10 的 mod 类加载器透传~~ | 中 | — | **已发生（被证实）**：lwjgl3ify 主动忽略 `META-INF/versions/*`，RFB `LaunchClassLoader` 无版本选择，GTNH #10447 有报错先例 → 方案改为**嵌套 jar + 私有 loader**（E4），退路为纯反射 FFM | 已改设计 |
-| R17 | **两套构建工具链并存**（现代化 RFG/Gradle 9.3.1/JDK 25 与 vanilla FG1.2.11/Gradle 4.4.1/JDK 8），依赖与发布脚本双养 | 中 | 高 | E5 先测"RFG 产物能否在 vanilla Forge + Java 8 加载"；能则归一（Jabel 本就输出 Java 8 字节码） | 待 E5 |
-| R18 | **lwjgl3ify 的 ASM 重写**会把 `org/lwjgl/` 引用改成 `org/lwjglx/`，真 LWJGL3（GLFW）需 `@Lwjgl3Aware` / manifest 标记 | 中 | 高（在 GTNH 环境下） | 不编译期直连 LWJGL3：要么反射用字符串类名（避开改写），要么走 FFM完整绕开 LWJGL；JInputBackend 两侧分别实测 | 设计已约 |
+| R14 | Wayland/XWayland：1.7.10 的 LWJGL2 无 Wayland 后端；lwjgl3ify 自身仍有鼠标 warp bug（#215/#341） | 低 | 中 | 不伪造 LWJGL 事件，直接调用 `GuiScreen` 方法；`Mouse.setCursorPosition` 仍移动真实 OS 指针，待 GTNH 实测 warp 影响 | 待 GTNH 实测 |
+| R16 | ~~MR-JAR 语义不被 1.7.10 的 mod 类加载器透传~~ | 中 | — | **已发生（被证实）**：lwjgl3ify 主动忽略 `META-INF/versions/*`，RFB `LaunchClassLoader` 无版本选择，GTNH #10447 有报错先例 → 方案改为**嵌套 jar + 私有 loader**（E4），退路为纯反射 FFM | **已解决**：改为嵌套 jar + 私有 loader，E4 已 PASS 验证 |
+| R17 | **两套构建工具链并存**（现代化 RFG/Gradle 9.3.1/JDK 25 与 vanilla FG1.2.11/Gradle 4.4.1/JDK 8），依赖与发布脚本双养 | 中 | 高 | E5 先测"RFG 产物能否在 vanilla Forge + Java 8 加载"；能则归一（Jabel 本就输出 Java 8 字节码） | **E5 已 PASS**：reobf jar 在真 vanilla Forge 1.7.10 + JDK 8 加载并连续运行 8 分钟；**可只养一套工具链** |
+| R18 | **lwjgl3ify 的 ASM 重写**会把 `org/lwjgl/` 引用改成 `org/lwjglx/`，真 LWJGL3（GLFW）需 `@Lwjgl3Aware` / manifest 标记 | 中 | 高（在 GTNH 环境下） | 不在编译期直连 LWJGL3；当前无 JInputBackend，计划由尚未开始的 E3 决定是否实现 | 待 E3 |
 | R19 | 从 GTNH 抄代码时的**许可证传染**：NewHorizonsCoreMod 是 GPL-3.0，lwjgl3ify/RFB/JVM Downgrader 是 LGPL | 中 | 中 | 只参考 **MIT/Apache** 项目（ExampleMod 模板 MIT、Controllable MIT、Jabel Apache）；LGPL 依赖只作外部引用不打包 | 严格规避 |
 
 ## 已排除的伪风险
 
-- "Java 里读不了 vendor/feature report" → 两条路都通：Panama FFM 直调 `hid.dll`/`hidraw`（Java 22+），或 hid4java 0.8.0（Java 8，feature report 原生支持，单 jar 双位数打包）。E2 待实机确认，文档层面已闭环。
+- "Java 里读不了 vendor/feature report" → 两条路都通：Panama FFM 直调 `hid.dll`/`hidraw`（Java 22+），或 hid4java 0.8.0（Java 8，feature report 原生支持，单 jar 双位数打包）。**E2 已多轮实测通过**（Windows + Linux 真机）。
 - "1.7.10 没有 Mixin" → UniMixins 官方支持 1.7.10。
 - "GUI 导航需要伪造 OS 鼠标事件" → 不需要，直接调 `GuiScreen` 方法。
 - "选 Panama 才能用 SDL3" → 不成立：**SDL3 没有任何 Java 绑定**（libsdl4j 是 SDL2，且 SDL2 无 Triton 驱动）。放宽基线买到的是 FFM 的零依赖，不是 SDL。

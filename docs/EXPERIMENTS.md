@@ -1,21 +1,24 @@
-# Go/No-Go 实验（E1–E5）
+# Go/No-Go 实验（E1–E7）
 
-这五条决定架构里的未定分支。**当前状态（2026-09-13 晚，两轮实机已跑）**：
+这七条决定架构里的未定分支。**当前状态（2026-09-15 回填）**：
 
 | | 结论 | 证据 |
 |---|---|---|
-| **E2** | **PASS**（Windows 11 + Puck + JDK 25，Panama 与 hid4java 两条链路均通） | `docs/findings-E2.md` |
-| **E1** | **初步 PASS**：Steam 运行时仍能收到 5311 帧 `0x42`@265.8Hz。待“Steam Input 真正接管”的加强版 | `09-E1-steam-open.txt` |
-| **E3** | 未开始（需 LWJGL2/JInput 枚举探针） |
-| **E5** | **前半已证（2026-09-13）**：官方 GTNH starter 工具链在本机跑通，`:reobfJar` 产出的 class 是 **major=52（Java 8 字节码）** → RFG 路线确实能产出可在 JDK 8 上运行的 jar。仍待：把这个 jar 丢进**真·vanilla Forge 1.7.10 + JDK 8** 实例里验加载（后半）|
-| **E4** | 未开始（`backend-panama.jar` 嵌套 + 私有 `URLClassLoader`）。**注意：jabel 把编译 toolchain 钉在 JDK 17，`java.lang.foreign` 不在主 source set 类路径上** → E4 不是优化项，是唯一可行路径 |
-| E2 遗留 | `0x7B` 未知报告未命名；四元数量纲未确认；触觉未分通道；有线 `1302` 未对照 |
+| **E1** | **PASS，已结案**：Steam 共存成立；5281 帧 `0x42` @ 266.4 Hz，与关闭 Steam 时逐项一致 | `docs/findings-E2.md` §六 |
+| **E2** | **PASS，多轮通过**：Windows 至少 5 轮；Linux 真机端到端 **261.6 Hz** | `docs/findings-E2.md`；本文 E4 Linux 真机结果 |
+| **E3** | **未开始**；Xbox 手柄 + Windows + Steam 三态环境已就绪 | 本文 E3 |
+| **E4** | **PASS（hid4java 分支）**：本地嵌套 jar 冒烟及 Linux 真机均通过；Panama 分支与 `runClient` 目录形态仍待验证 | 本文 E4；`experiments/e4-nested-transport/` |
+| **E5** | **PASS**：reobf 主 jar 在真 Windows vanilla Forge 10.13.4.1614 + JDK 8.0_51 上加载、初始化并连续运行 8 分钟（116784 帧，零类加载错误）| 本文 E5；`logs/fml-client-1.log` |
+| **E6** | **工具已就位，实验未跑**：`0x44` 触觉窗口待实测 | 本文 E6 |
+| **E7** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA | 本文 E7；`docs/findings-JNA.md` |
+**E2 遗留**：`0x7B` 未知报告未命名；四元数量纲未确认；触觉未分通道；有线 `1302` 未对照。
 
-**开工顺序**：E1 加强版 + 触觉/未知报告分拆（同一轮跑完）→ E3 → E4/E5 → T1 MVP。
+**后续顺序**：E3 → E6；E4 仅余 Panama 分支与 `runClient` 目录形态验证（真手柄端到端已由 E5 的真机会话顺带完成）。
 
 ### 探针当前能力（`experiments/triton-probe/`）
 
 - `./build.sh run` → **`--selftest` 34 项全过**（含 54B Full MTU 的四元数偏移回归）
+- `./gradlew check` → **BUILD SUCCESSFUL**；105 个单元测试全过（10 个测试类）
 - `--list` / `--probe-ms` / 多集合**试探选流**（哪个集合能出 `0x42` 就选它）
 - 新统计：`read lengths` 直方图、`coalesced-splits`、`seq framing`（`+1/dup/jump`）、`unknown reports`
 - `--rumble-demo`：5×2s 序列分辨低频/高频对应哪个物理马达
@@ -27,7 +30,7 @@
 
 **问题**：Steam 客户端接管 SC26 时，第三方进程还能否从 `hidraw` / Windows HID 拿到 vendor report 0x42？
 **为什么重要**：若不能，则"触控板原始坐标 / IMU / 触觉 / Grip Sense"这套差异化能力与"Steam Deck 游戏模式 + Steam 浮层"互斥，目标场景（GTNH 玩家在 Deck 上玩）直接堵死 → 项目必须降级为"标准 gamepad mod + 可选无 Steam 增强"。
-**判据**（→ E1 第一轮已跑，结果见 `findings-E2.md` §六：**初步 PASS**）：
+**判据**（加强版已完成，结果见 `findings-E2.md` §六，**PASS，已结案**）：
 - PASS：Steam 运行中仍持续收到 0x42（帧率与非 Steam 时同量级），且 Steam Input 的键鼠注入不因此消失。
 - PARTIAL：能收到但内容/形态被 Steam 改变（例如只有 lizard 报告）→ 记录实测形态。
 - FAIL：打不开设备 / 无数据。
@@ -51,6 +54,9 @@ print('reports/s =', n/5.0)   # 期望 ~250Hz；0 = FAIL；只有 0x40/0x41 = �
 PY
 ```
 分别在 **Steam 关闭** 与 **Steam 运行且该设备被 Steam Input 接管** 两种状态下各跑一次，对比输出。
+
+**结论**：两种状态已完成逐项对照；Steam 运行时收到 5281 帧 `0x42` @ 266.4 Hz，与关闭 Steam 时一致，故 E1 **PASS 并结案**。
+
 > 注意：不要照抄第三方工具的"检测到 Steam 就让出"策略——那是别人的产品选择，我们要的是内核/hidraw 层的真实共存性。
 
 **Windows 侧**：hidapi 写个小 C 程序，或直接用 hid4java 跑同样的读循环（同时就是 E2 的实现验证）。
@@ -76,6 +82,8 @@ PY
 > ⚠️ 本实验同时是 R2 的第一个信号：若 0x42 长度/ID 与 SDL 当前源码不一致，先查固件版本并更新上游比对，不要自己猜字段。
 
 ## E3 — jInput 能否看到 Steam Input 的虚拟 Xbox 手柄（**兜底路径裁决**）
+
+**状态**：**未开始**；**环境已就绪**（Xbox 手柄 + Windows + Steam 三态可测），随时可跑。
 
 **问题**：`org.lwjgl.input.Controllers.create()`（1.7.10 自带 JInput/DirectInput）在 **Steam 运行、SC26 以 Steam Input 配置为键鼠/虚拟手柄** 时能否枚举到 `VID_045E&PID_028E` 设备。
 **为什么重要**：决定要不要保留 JInputBackend 这条零依赖兜底路；也决定 **Xbox 手柄** 用户走哪条 backend（Xbox 手柄在 Windows 上同样是 XInput-only → JInput/DirectInput 很可能也看不到，这反而是更普遍的结论）。
@@ -108,7 +116,13 @@ loader）；在 ①vanilla Forge + JDK 8 ②GTNH/lwjgl3ify + JDK 25 两侧各跑
 
 ### E4 结果（hid4java 分支）：**PASS**，证据在本地可复跑
 
-`experiments/e4-nested-transport/run.sh`（只把**构建产物**放上类路径，杜绝开发类路径带来的假通过）：
+**复跑确认**：用当前产物 `build/libs/controllergtnh-0.4.3.jar` 手动执行 SmokeTest，输出 **`E4 SMOKE PASS`**。
+
+> **脚本缺陷（已修）**：`run.sh:9` 曾用 glob `controllergtnh-v*.jar`，而当前产物无 `v` 前缀，因此它静默选中了旧产物 `controllergtnh-v0.0.1-master.26+ca434bd828-dirty.jar`——验收对象错误，只是结论恰好同为 PASS，未造成假绿。现改为从 `build.gradle.kts` 读取 `version` 精确定位产物；复跑输出 `using controllergtnh-0.4.4.jar` + `E4 SMOKE PASS`。
+
+以下输出为此前脚本留档；它证明当时选中的构建产物可工作，但不是 2026-09-15 当前产物的复跑证据：
+
+`experiments/e4-nested-transport/run.sh`（目标是只把**构建产物**放上类路径，杜绝开发类路径带来的假通过）：
 
 ```
 mod jar on classpath      = .../controllergtnh-v0.0.1-master.12+a62a101818-dirty.jar
@@ -180,6 +194,34 @@ Linux 都被真机验证过的传输路径。
 `build/libs/*.jar` 放进 vanilla 1.7.10 Forge 实例（JDK 8）→ 看日志与是否崩；同一 jar 再放进
 GTNH 实例做对照。
 
+**环境与产物状态**：后半实验所需环境已就绪。Windows 侧 PrismLauncher `1.7.10` 实例为真 vanilla Forge 10.13.4.1614 + JDK 8（1.8.0_51）；现代化对照实例为 GTNH beta-2 + Java 25 + lwjgl3ify。
+
+- `build/libs/controllergtnh-0.4.3.jar`（主 jar，非 `-dev.jar`）已是 reobf 产物：`ControllerGtnhGuiBridge.class` 常量池只有 `func_146273_a`、`func_148124_c`、`field_146292_n`、`field_71439_g` 等 SRG 名；同版本 `-dev.jar` 则是 MCP 名。
+- Windows 实例内 `minecraft/mods/controllergtnh.jar` 与该主 jar 的 SHA-256 完全一致：`6cb453f0a1fd761e11062bb0b3b631e48a0afb14e4f05f40a07ee5f4a21812e5`；时间戳相差 6 秒，符合一次复制。
+- 同期生成了 `minecraft/config/controllergtnh.cfg` 与 `minecraft/logs/`，说明 mod 在真 vanilla Forge + JDK 8 环境下至少已完成加载与初始化。
+- jar 内含构建生成的 `com/controllergtnh/Tags.class`；它不在源码树中。
+
+**结果（2026-09-15，Windows 真机）：PASS。**
+
+`logs/fml-client-1.log` 记录了一次完整会话（真 vanilla Forge 10.13.4.1614 + **Java 1.8.0_51**）：
+
+| 证据 | 内容 |
+|---|---|
+| 加载 | `Identified a mod of type Lcpw/mods/fml/common/Mod; (com.controllergtnh.ControllerMod) - loading`、`Enabling mod controllergtnh`、`Attempting to inject @SidedProxy classes` |
+| 传输层 | `Transport ready: hid4java-0.8.0 (using the bundled JNA)` —— 嵌套 jar 在真 vanilla 环境成功装配 |
+| 设备 | `Controller in use: 28DE:1302 Steam Controller` / `Controller online: triton/hid4java-0.8.0` —— **真手柄，有线 PID `1302`** |
+| 连续 8 分钟 | `triton: reads=116784 frames=116784 coalesced=0 seq(+1/dup/jump)=116646/0/2 unknown={} lengths={54=116784} battery=93% imu=true` |
+| 类加载错误 | **零**（全日志扫 `ClassNotFound`/`NoClassDefFound`/`UnsupportedClassVersion`/`LinkageError`/`NoSuchMethod` 均无命中）|
+
+即 **RFG/Jabel 产出的 reobf jar 在真 vanilla Forge + Java 8 上加载、初始化并完整运行**，
+顺带完成了 Windows 侧的真手柄端到端验证与"有线 `1302`"对照项。
+
+三条附带事实：
+
+- mod 自己的日志（`[ControllerGTNH/]`）写在 `logs/fml-client-1.log`，**不在 `latest.log`**。
+- 该次会话跑的是 **0.4.1**；0.4.3 在同环境有加载证据（`Reloading ResourceManager: … FMLFileResourcePack:Controller GTNH`）。
+- 日志暴露出诊断映射表漏项：`presses=[ bit20=1 bit24=1 ]` 实为 `BTN_TOUCH_RIGHT_STICK` / `BTN_TOUCH_LEFT_STICK`，已补全（连带补上另外 10 个位）。
+
 ---
 
 ## 附带确认项（做完 E1–E5 顺手回答）
@@ -191,15 +233,12 @@ GTNH 实例做对照。
 - 与 GTNH 大包的 JNA 版本共存（**只在 Java 8 回退基线上需要测**；Panama 路径已绕开）。
 - （低优先）非 Steam appid 下 steamworks4j 能否初始化 → 决定是否做 T4 glyph。
 
-## 实验后需要更新的文件
-
-`PROTOCOL.md`（实测字段/帧率/平台差异）、`ARCHITECTURE.md`（backend 优先级、JInputBackend 去留、ConflictGuard 是否必要）、`DECISIONS.md`（B1–B6 落定）。
-
 ## E4 状态更新：**升回必做**
 
 原判断（"hid4java + `shadowImplementation` 很便宜，所以 E4 可降级为优化"）**已被 `ShadowModule.java`
 主源否证**：默认 auto-relocation 会连传递依赖的 JNA 一起改名，而 JNA 改了名就死。详见
 `docs/DECISIONS.md` 十七与 `docs/TOOLCHAIN.md` 九。E4 现在是发布件的正解，不再是可选优化。
+当前验证状态、剩余分支与脚本 glob 缺陷见上文“E4 结果（hid4java 分支）”。
 
 ## E7 —— **CLOSED，结论比预期拧**：见 `docs/findings-JNA.md`
 
@@ -220,18 +259,26 @@ Linux / JDK 25 / hid4java 0.8.0 / JNA 5.13.0 vs 5.16.0，三场景实测：
 4. 通过 → README 可以写"与整合包内其他 JNA 并存"；失败 → 我们只能承诺"整包一份 JNA"，并把
    版本下限写进安装要求
 
-## E6（工具已就位）：`0x44` 的同进程开/关判据
+## E6（工具已就位，实验未跑）：`0x44` 的同进程开/关判据
 
 **背景已反转**：拿到权威计数后，`0x44` 与"写过触觉报告"是 **2/2 对 4/4** 的同现关系
 （见 findings-E2 §十一 的"更正的更正"）。而历史上两次"否证"都用了坏尺子——行数统计跨构建
 不可比，且 `--rumble-demo` 的"静默基线"本身每 40 ms 在写 `rumble(0,0)`。
 
 现在一个会话就能判死活：probe 加了 `--rumble-at=A[,--rumble-dur=B]`，只在窗口内写触觉报告，
-且汇总行改为**逐 id 打印首末时间戳与自身跨度速率**：
+且汇总行改为**逐 id 打印首末时间戳与自身跨度速率**。
+
+以下命令保留作历史记录，但**按当前 `build.ps1` 无法执行**：其 `param` 块不接收 `--` 后的位置参数，会报 `A positional parameter cannot be found`。
 
 ```powershell
 cd C:\Temp\triton-probe
 .\build.ps1 probe -Seconds 24 -- --rumble-at=8 --rumble-dur=8 2>&1 | Tee-Object 16-rumble-window.txt
+```
+
+**当前可用的直通命令**（在探针构建产物目录执行）：
+
+```powershell
+java --enable-native-access=ALL-UNNAMED -cp "triton-probe.jar;lib\*" controllergtnh.probe.Probe --transport=panama --seconds=24 --rumble-at=8 --rumble-dur=8
 ```
 
 判读：

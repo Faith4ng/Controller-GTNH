@@ -39,9 +39,8 @@ plugins {
 | `modGroup` | `modGroupId` |
 | `usesMixins`（带 s） | `useMixins` |
 | `channel` + `mappingsVersion` | `mcp.mappingVersion` |
-| 版本由 **git tag** 推导（无 `modVersion = ` 这一行） | `modVersion` |
 
-本项目现值：`modName = Controller GTNH`、`modId = controllergtnh`、
+本项目现值：`modName = Controller GTNH`、`modId = controllergtnh`、`modVersion = 0.4.4`、
 `modGroup = com.controllergtnh`、`generateGradleTokenClass = com.controllergtnh.Tags`、
 `minecraftVersion = 1.7.10`、`forgeVersion = 10.13.4.1614`、`channel = stable` +
 `mappingsVersion = 12`、`enableModernJavaSyntax = jabel`、`usesMavenPublishing = false`
@@ -61,21 +60,15 @@ plugins {
 
 `gradlew` 会用 wrapper 自己下载 Gradle 9.3.1 → **不需要预装 Gradle**，只需要一个能用的 JDK。
 
-## 四、首次构建的**硬阻断**：git tag
+## 四、git tag（GTNHGradle 的硬要求）
 
-GTNHGradle 的 `GitVersionModule` 要求**仓库至少有 1 个 git tag**（或用 `VERSION` 环境变量，
-或 `gtnh.modules.gitVersion = false` 关掉），否则报错原文包含
+`GitVersionModule` 要求仓库至少有 1 个 git tag，否则报
 `This mod must be version controlled by Git AND the repository must provide at least one Git tag`。
+本仓库已有 `v0.0.1`，要求已满足；新 clone（无 tag）需 `git tag v0.0.1` 或 `VERSION=x ./gradlew build`。
 
-**本仓库当前 `git tag -l` 为空** → 不解决就必然构建失败。三个选项：
-
-| 选项 | 命令 | 适用 |
-|---|---|---|
-| A（推荐） | `git tag v0.0.1` | 正经版本轨迹的起点；palantir git-version 会由它推出 `0.0.1` |
-| B | `VERSION=0.0.1-dev ./gradlew build` | 只想试构建、不想留 tag |
-| C | `gradle.properties` 里 `gtnh.modules.gitVersion = false` | 长期手工管版本（会丢掉 tag→版本 的自动性） |
-
-选 A 之前需要你确认（它会给仓库写下第一个版本号）。
+但**产物版本不来自 git**：`build.gradle.kts` 显式声明 `version`，`gradle.properties` 同值声明
+`modVersion`，两处注释写明了理由——git 推导会拿"构建之前的那个 commit"给人命名，拿到测试 jar 的人
+无从判断手里是哪一版。现在改为：每轮修复 bump patch，形态变化 bump minor。
 
 ## 五、对 D5（双基线）的**具体后果**
 
@@ -105,33 +98,9 @@ GTNHGradle 的 `GitVersionModule` 要求**仓库至少有 1 个 git tag**（或�
 → 我们需要的补丁点（`MovementInputFromOptions`、`GuiScreen.handleInput`、`KeyBinding.setKeyBindState`、
   `Minecraft.runTick`）都走这里。
 
-## 七、首次构建：命令与验收（长任务，由用户执行）
+## 七、构建与验收
 
-```bash
-cd /home/oyxl/Projects/Controller-GTNH
-git tag v0.0.1                      # 见 §四，需你确认
-java -version                       # 期望 25.x（daemon 需要 25）
-./gradlew setupDecompWorkspace      # 首次要拉 Forge userdev + MCP 数据，久
-./gradlew build
-```
-
-**成功长这样**：`BUILD SUCCESSFUL`，且 `build/libs/` 出现
-`Controller-GTNH-0.0.1.jar` 与 `-dev` / `-sources` 伴生 jar（`customArchiveBaseName` 未设，
-默认按 `modName` 派生）。
-
-**失败时请把这些原样贴回来**：
-- 报错含 `must provide at least one Git tag` → §四 的 tag 没生效
-- 弹窗/提示 `Select an mcp conf dir for the deobfuscator` → 指到
-  `~/.gradle/caches/minecraft/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/unpacked/conf`
-- 依赖拉取失败 → `./gradlew updateDependencies`，或 `./gradlew :faq` 看官方指引原文
-- 任何 `Requires at least Gradle 9.2` → wrapper 被本地 Gradle 盖掉了，用 `./gradlew` 别用系统 `gradle`
-
-注意：**全新环境 `--offline` 必败**（要下 Gradle 发行包 + GTNH Maven 插件 + MCP/Forge 数据）；
-离线只会**跳过** `updateBuildScript` 的更新检查（`UpdaterModule.isOffline`）。
-`./gradlew runServer` 另需 `run/server/eula.txt`（CI 里是显式 `echo "eula=true"`），
-`runClient` 不需要。
-
----
+当前流程见 §十一。
 
 ## 八、**首次构建实测结果（2026-09-13 02:00，用户机器 / WSL / JDK 25.0.4）**
 
@@ -162,16 +131,14 @@ java -version                       # 期望 25.x（daemon 需要 25）
 **当前不动它**：等 T1 逻辑层稳定后再单独一次 commit 跑 `./gradlew updateBuildScript`，
 免得把"工具链变更"和"代码变更"混在一次改动里排查。
 
-### 产物名会随 git 状态变（我在这儿差点读了一个过期 jar）
+### `build/libs/` 会累积所有历史版本
 
-| 仓库状态 | 产物名 |
-|---|---|
-| 只有 tag `v0.0.1`、无新 commit | `controllergtnh-v0.0.1.jar` |
-| tag 之后有 1 个 commit 且工作区脏 | `controllergtnh-v0.0.1-master.1+a7682b97e1-dirty.jar` |
+产物名 = `controllergtnh-<version>.jar`，版本在 `build.gradle.kts` 显式声明。早期曾由 git tag 推导，
+`build/libs/` 里那些 `controllergtnh-v0.0.1-master.N+<sha>-dirty.jar` 是那时的残留（共 61 个文件），
+**从未清理过**。
 
-`build/libs/` **不会清掉旧名字**，所以 `ls build/libs` 会同时看到两代产物。核对内容前一定先按
-**当前 version 串**去 unzip 对应那个，否则会像我第一次那样验到过期 jar 里根本没有新类。
-（`dirty` 后缀 = 有未提交改动；commit 之后会消失。）
+核对内容前一定按**当前 version 串**挑文件，否则会验到过期 jar 里根本没有新类——
+`experiments/e4-nested-transport/run.sh` 的 glob 就吃过这个亏（见 `docs/EXPERIMENTS.md` E4 节）。
 
 ## 九、`shadowImplementation` 对 JNA 是**陷阱**，不是出口（我上一条判断作废）
 
@@ -215,3 +182,43 @@ if (configuration.relocateShadowedDependencies) {                            // 
 为了挡住一个迟到的子代理覆盖，执行了 `git checkout HEAD -- <dir>`，**把自己提交之后的未提交改动
 一起回滚了**。原因：把"我提交的版本"当成了"我的最新版本"。
 规矩：撤销他人覆盖前先 `git stash` 或先把自己的工作提交；或者只对**确认被改**的文件做 checkout。
+
+## 十一、开发与测试工作流（2026-09-15 定：WSL 开发 + Windows 测试）
+
+**WSL 负责编辑、构建和单元测试；Windows 侧 PrismLauncher 负责游戏验收。**
+
+```bash
+cd /home/oyxl/Projects/Controller-GTNH
+./gradlew spotlessApply build
+./gradlew test
+cp build/libs/controllergtnh-0.4.4.jar \
+   /mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/1.7.10/minecraft/mods/controllergtnh.jar
+```
+
+`spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **105 个**纯 JVM
+测试，不需要 Minecraft 或手柄。当前主产物是 `build/libs/controllergtnh-0.4.4.jar`。部署路径已从
+WSL **实测可写**；PrismLauncher OneSix 布局使用 `minecraft/`，不是 `.minecraft/`。
+
+以上包含用户名 `user` 的路径是本机布局；其他人必须替换成自己的 PrismLauncher 安装位置。
+
+| 实例 | 环境 | 用途 |
+|---|---|---|
+| `C:\Users\user\AppData\Roaming\PrismLauncher\instances\1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify | **vanilla 基线**；E5 后半实验环境 |
+| `C:\Users\user\AppData\Roaming\PrismLauncher\instances\GT_New_Horizons_2.9.0-beta-2_Java_17-25` | lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1** | 现代化基线（GTNH 场景） |
+
+以下路径相对实例根：
+
+| 用途 | 路径 |
+|---|---|
+| mod 投放 | `minecraft\mods\` |
+| mod 配置 | `minecraft\config\controllergtnh.cfg` |
+| 游戏日志 | `minecraft\logs\latest.log` |
+| **mod 自己的日志** | `minecraft\logs\fml-client-1.log`（`[ControllerGTNH/]` 开头的行**只在这里**）|
+| 游戏目录 | `minecraft\` |
+
+在 Windows 侧启动对应实例并验收现象。需要日志时用编辑器打开，或看 PrismLauncher 控制台；两者都可从 WSL 的 `/mnt/c/...` 直接访问。
+**注意 mod 自己的日志（`[ControllerGTNH/]` 开头，如 `Transport ready:`、`Controller in use:`）只写入
+`fml-client-1.log`，不在 `latest.log` 里。**
+
+Windows 侧有真实 GPU 和手柄，实际手感以 Windows 测试为准。`./gradlew runClient` 保留可用，
+但不作为测试主路径；`run/` 和 `gradle.properties` 中的 `runClientWorkingDirectory` 保持不动。

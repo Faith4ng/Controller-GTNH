@@ -17,15 +17,15 @@
 ## 已决（grill-me 2026-09-13）
 
 ### D1 目标场景 = (a) PC + SC26 无 Steam 为构建目标，(c) 面向 1.7.10 社区为发布意图
-- **(b) Steam Deck 游戏模式列为 Non-Goal**，直到 E1 有结论。
-- E1 无论如何要做（它可能是真金矿），但**不阻塞 E2 开工**。
-- 影响：`ConflictGuard` 降为"防御性实现 + 可关闭"，MVP 的验证环境全部是"Steam 未运行"。
+- **(b) Steam Deck 游戏模式仍列为 Non-Goal**：E1 已 PASS，只证明 Windows 上可共存；真 Deck 尚未验证。
+- E1 已结案，不阻塞后续实现。
+- 影响：`ConflictGuard` 从未实现——E1 已证共存成立，不需要冲突守卫。原方案（"防御性实现 + 可关闭"。
 
 ### D3 版本范围 = 仅 MC 1.7.10 / Forge
 - 否：加 1.8.9（有 LambdaControls 谱系）、加 1.12.2（**正是 Controllable 起点**）——那些版本不空洞，且跨版本会验证成本 ×3，而最难的设备层**一行都不用重抄**。
 
 ### D5 运行时基线 = (C) 双基线（**2026-09-13 修正：MR-JAR 被推翻**）
-- 支持矩阵：**vanilla 1.7.10 + Forge + JDK 8**（走 hid4java backend）∥ **现代化 1.7.10（GTNH / lwjgl3ify，JDK 17→25）**（走 Panama FFM backend，主路径）。
+- 支持矩阵：**vanilla 1.7.10 + Forge + JDK 8** ∥ **现代化 1.7.10（GTNH / lwjgl3ify，JDK 17→25）**。发布版两条基线当前都走 **hid4java**；Panama 因 Linux 真机路径损坏仅作待修备选，见 §二十三。
 
 > **修正**：下面原本写的"交付形态优先 Multi-Release JAR"**不成立**。证据：① lwjgl3ify
 > README 明确它的 mixin 让 UniMixins 的 JarDiscoverer **忽略 `META-INF/versions/*`**
@@ -79,7 +79,7 @@
 ### D9 发布姿态
 - 许可证 **MIT**（与蓝本 Controllable 一致、可双向抄；hid4java 亦 MIT；**排除 GPL**——会污染从 MIT 项目抄来的结构；Apache-2.0 为备选）。
 - **Modrinth 首发**（实测接受 1.7.10，forge+1.7.10 = 914 项；CF 2026 起下载要 API key）。
-- **E1/E2/E3 有结论后才去 GTNH #23030 回帖**（提前回帖 = 公开承诺 + roadmap 被别人排期）。
+- **E1/E2/E3 有结论后才去 GTNH #23030 回帖**（提前回帖 = 公开承诺 + roadmap 被别人排期）。当前 E1、E2 已 PASS，E3 未开始，条件**尚未满足**。
 - README 明确写"个人项目，无维护承诺；协议逆向自 SDL，Valve 固件更新可能随时破坏"。
 
 ### D10 承诺范围 = **只承诺做到 T1**
@@ -88,26 +88,33 @@
 
 ## BLOCKED（等实验）
 
-| ID | 依赖 |
-|---|---|
-| B1 | JInputBackend 去留（零依赖兜底是否真的能用）← **E3** |
-| B2 | ConflictGuard 是"必要功能"还是"永不触发" ← **E1** |
-| B3 | 触控板原始坐标 / IMU / 触觉这套差异化能力是否可用 ← **E1 + E2** |
-| B4 | T4（Steamworks glyph）是否立项 ← 附带确认项（非 Steam appid 初始化） |
-| B5 | ~~MR-JAR 交付形态~~ **已被证据推翻**，改为：嵌套 jar + 私有 loader 能否成立 ← **E4（已重写）** |
-| B6 | 是否可以只留一套构建工具链 ← **E5**（starter/RFG 产物在 vanilla Forge + Java 8 上能否加载） |
+| ID | 状态（2026-09-15） | 依赖 / 结论 | 证据 |
+|---|---|---|---|
+| B1 | **未解** | `JInputBackend` 去留；E3 三状态枚举未开始 | `docs/EXPERIMENTS.md:78-86` |
+| B2 | **实质已解** | E1 已 PASS，证明 Steam Input 接管时裸 HID 仍可共存；`ConflictGuard` 不再是必要前提 | `docs/EXPERIMENTS.md:26-32`；最终结果见 `docs/findings-E2.md:232-235` |
+| B3 | **实质已解** | E2 多轮已证触控板原始坐标、IMU 与触觉能力可用 | `docs/EXPERIMENTS.md:48-73,141-163` |
+| B4 | **未解** | T4（Steamworks glyph）是否立项；非 Steam appid 初始化未验 | `docs/EXPERIMENTS.md:192` |
+| B5 | **已解** | 嵌套 jar + 私有 loader 的 hid4java 分支 E4 PASS；Panama 与 `runClient` 目录形态仍待收尾 | `docs/EXPERIMENTS.md:87-141` |
+| B6 | **已解** | E5 PASS：reobf jar 在真 vanilla Forge 10.13.4.1614 + JDK 8 加载并连续运行 → **可只养一套工具链**，FG1.2.11 工程不再必需 | `docs/EXPERIMENTS.md` E5 |
 
-## 实现进度（逐日更新）
+## 实现进度（2026-09-15）
 
 | 项 | 状态 |
 |---|---|
-| `experiments/triton-probe` 协议层（`Triton.java`） | **`--selftest` 29 项全通过**；常量逐项从 SDL3 上游 2026-09-13 抢出（`ID_SET_SETTINGS_VALUES=0x87`、`SETTING_LIZARD_MODE=9`、`SETTING_IMU_MODE=48`、`GYRO_MODE_RAW=0x18`、feature id 0x01/64B、rumble id 0x80/10B、`0x42` payload 45B） |
-| Linux Panama 传输层 | 已编译 + 已执行（libc 符号绑定与 `/sys` 枚举跑通），**但没有设备** |
-| Windows Panama 传输层 | 已编译，**从未执行**；x64-only，最可能的坑是 `SP_DEVICE_INTERFACE_DATA.cbSize=32` / detail `cbSize=8` |
-| hid4java 传输层 | 已编译，未跑硬件 |
-| E1 / E3 / E4 / E5 | **未开始** |
-| **E2** | **第一轮已跑（2026-09-13，Windows + Puck + JDK 25 + Panama FFM）——结论：硬件可行已证**：lizard-off + 3s 心跳成立、≈265Hz、触控板坐标/压力、IMU、握持传感、电池报告全部可读。待查：54B Full MTU、len=108 合并帧、`seq=123` 异常帧家族、`0x7B` 未知报告、触觉是否真震。详见 `docs/findings-E2.md` |
-| 探针已修 | ① `--transport=hid4java` 的 classpath bug（`-jar` 忽略 classpath）② 拆帧与 `seq` 成帧统计③ 54B Full MTU 的四元数解析 + selftest 断言（现 34 项） |
+| `experiments/triton-probe` 协议层 | `--selftest` **34 项全通过**；54B Full MTU、拆帧、`seq` 成帧统计与四元数解析已补齐 |
+| **E1 Steam 共存** | **PASS 已结案**：Steam Input 真正接管后 5281 帧 @266.4 Hz，与 Steam 关闭时逐项一致 |
+| **E2 协议驱动** | **PASS 多轮**：Windows 5 轮；Linux 真游戏端到端 **261.6 Hz**，触控板、IMU、触觉等能力已证 |
+| Panama FFM 传输层 | Windows 真机 E2 已通过；Linux **真机已证损坏**：`HIDIOCSFEATURE` 抛异常，errno 读取亦有误。发布版不采用 |
+| hid4java 传输层 | **Windows 与 Linux 真机均通过**，现为所有发布版本默认路径 |
+| **E3 jInput 枚举** | **未开始**；Windows + Xbox 手柄环境已就绪 |
+| **E4 嵌套传输** | **PASS（hid4java 分支）**；跨 loader 接口、嵌套 JNA 原生加载与 Linux LiveRead 已通过。Panama 分支及 `runClient` 目录形态未验 |
+| **E5 工具链** | **PASS**：reobf 主 jar 在真 Windows vanilla Forge 10.13.4.1614 + JDK 8.0_51 上加载、初始化并连续运行 8 分钟（116784 帧，零类加载错误，真手柄；证据 `logs/fml-client-1.log`）|
+| **E6 `0x44` 触觉窗口** | `--rumble-at` 工具已就位，实验未跑 |
+| **E7 JNA 隔离** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA；`TransportPolicy` + 6 项测试已固化 |
+| mod 主体 | `src/` 下 **46 个 `.java`**；协议层、嵌套传输、按键闸门、视角手势、GUI 指针与焦点导航、配置界面及 3 个 `net.minecraft.*` 桥接类已落地 |
+| 构建与测试 | `./gradlew check` **BUILD SUCCESSFUL**；`./gradlew test` **105 个单元测试全过**（10 个测试类，0 fail / 0 skip） |
+| 发布产物 | 主 jar `build/libs/controllergtnh-<version>.jar`；`META-INF/controllergtnh/` 下 transport jar、hid4java、JNA 布局完整，`shadow/com/sun/jna` 计数为 0 |
+| 已知待办 | `api/FakeBackend` 无任何调用点（替代品是 `client/DevSignalBackend`），待删除 |
 
 ---
 
@@ -324,3 +331,5 @@ GuiContainerCreative$ContainerCreative.func_148329_a:(F)V   ← scrollTo
 所以"JDK 22+ 走 Panama、否则 hid4java"这个矩阵**暂缓执行**：在 Linux 侧把 Panama 修好并重新
 验证之前，所有版本都走 hid4java。这不是倒退——hid4java 打包了全平台原生库（含 Steam Deck 的
 linux-arm64），两条基线都能跑，代价只是 jar 大 2.9 MB。
+
+**2026-09-15 构建验证**：`./gradlew check` green，105 个单元测试全过；E4 冒烟使用当前 `build/libs/controllergtnh-0.4.3.jar` 复跑 **PASS**。
