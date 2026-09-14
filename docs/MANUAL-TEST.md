@@ -17,10 +17,10 @@ cd /home/oyxl/Projects/Controller-GTNH
 ```
 
 `spotlessApply` 必须先执行，否则 `:spotlessJavaCheck` 会红。单元测试共 **105 个**，不需要
-Minecraft 或硬件。当前版本为 `0.4.4`，然后把主 jar 部署到 Windows：
+Minecraft 或硬件。当前版本在 `build.gradle.kts` 显式声明，然后把主 jar 部署到 Windows：
 
 ```bash
-cp build/libs/controllergtnh-0.4.4.jar \
+cp build/libs/controllergtnh-$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts).jar \
    /mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/1.7.10/minecraft/mods/controllergtnh.jar
 ```
 
@@ -33,6 +33,13 @@ Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4，无 lwjgl
 按本文开头的方法启用假后端，进入世界后从 §一逐项验收。
 
 **mod jar 改动后必须重启游戏再验；在 Mods → Config 界面修改配置则立即生效，不需要重启。**
+
+**若启动或进世界时崩在音频上，先确认是不是已知的 vanilla 竞态**：`1.7.10` 的 `SoundHandler` 会把
+SoundSystem 初始化两次（初始资源加载 + 资源重载各一次）。两次重叠时，第二次撞上
+`Only one OpenAL context may be instantiated at any one time`，此后播音乐就是 `UnsatisfiedLinkError`。
+判据有两条：崩溃栈里**没有 mod 的类**（全是 `paulscode.sound` / `net.minecraft.client.audio`），
+而且失败日志里能在 `OpenAL initialized` **之前**看到第二次 `Starting up SoundSystem`——成功的那次
+它在之后。这是 vanilla 的时序问题，重启通常即好；反复出现才值得考虑 `OpenALFix` 这类外部手段。
 
 ## 一、假后端应看到什么（按顺序勾）
 

@@ -64,7 +64,7 @@
   能 → 只留一套工具链（大简化）；不能 → 真的维护两个工程。
 
 ### D7 MVP 验收 = (甲) 两层
-- **逻辑层全自动**：`FakeBackend` 注入脚本化 `ControllerState` 序列 + JUnit，**不启动 MC**。断言至少含：死区内输出严格 0；模拟量→`MovementInput.moveForward/moveStrafe` 是连续 float 而非 ±1/0；虚拟光标坐标→`slotUnderMouse` 正确；设备拔出→`KeyBinding.unPressAllKeys()` 被调用且无卡键。
+- **逻辑层全自动**：`DevSignalBackend` 注入脚本化 `ControllerState` 序列 + JUnit，**不启动 MC**。断言至少含：死区内输出严格 0；模拟量→`MovementInput.moveForward/moveStrafe` 是连续 float 而非 ±1/0；虚拟光标坐标→`slotUnderMouse` 正确；设备拔出→`KeyBinding.unPressAllKeys()` 被调用且无卡键。
 - **集成层人工清单**：6 项勾验（见 `ARCHITECTURE.md` §6），双基线各一次。
 - **端到端延迟不设 T1 门槛**，只记录基线数值（软件渲染下测量口径说不清，第一版定死会被自己卡住）。
 - 否：(乙) CI 里 xvfb + llvmpipe 真起 MC 端到端断言（老 FG 依赖 + 软件 GL + AWT，成本 R13；且只有"要做成公开维护的 mod"才值）；(丙) 全人工（中后期回归成本陡增）。
@@ -111,10 +111,9 @@
 | **E5 工具链** | **PASS**：reobf 主 jar 在真 Windows vanilla Forge 10.13.4.1614 + JDK 8.0_51 上加载、初始化并连续运行 8 分钟（116784 帧，零类加载错误，真手柄；证据 `logs/fml-client-1.log`）|
 | **E6 `0x44` 触觉窗口** | `--rumble-at` 工具已就位，实验未跑 |
 | **E7 JNA 隔离** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA；`TransportPolicy` + 6 项测试已固化 |
-| mod 主体 | `src/` 下 **46 个 `.java`**；协议层、嵌套传输、按键闸门、视角手势、GUI 指针与焦点导航、配置界面及 3 个 `net.minecraft.*` 桥接类已落地 |
+| mod 主体 | `src/` 下 **45 个 `.java`**；协议层、嵌套传输、按键闸门、视角手势、GUI 指针与焦点导航、配置界面及 3 个 `net.minecraft.*` 桥接类已落地 |
 | 构建与测试 | `./gradlew check` **BUILD SUCCESSFUL**；`./gradlew test` **105 个单元测试全过**（10 个测试类，0 fail / 0 skip） |
 | 发布产物 | 主 jar `build/libs/controllergtnh-<version>.jar`；`META-INF/controllergtnh/` 下 transport jar、hid4java、JNA 布局完整，`shadow/com/sun/jna` 计数为 0 |
-| 已知待办 | `api/FakeBackend` 无任何调用点（替代品是 `client/DevSignalBackend`），待删除 |
 
 ---
 
@@ -305,6 +304,24 @@ E4 落地后，`META-INF/controllergtnh/` 下的形状就是对外契约的一�
 `GuiContainerCreative.ContainerCreative` 是**包私有**，在同包里 `inventorySlots` 与 `scrollTo(float)`
 就是普通编译期引用；只有 `currentScroll` 是 private，才需要反射（双名字：`currentScroll` /
 `field_147067_x`）。十字键上/下滚动，长按有初延迟+连发。
+
+**Forge 自己的滚动列表也已接入**：`GuiModList` 的 mod 列表是 `GuiSlotModList extends GuiScrollingList`，
+**不是** vanilla 的 `GuiSlot`，所以它一个条目都进不了焦点目标——选不中 mod，而依赖选中态才出现的
+Config 按钮就永远隐藏。
+
+**但它不能靠同包桥接类解决，这是踩过的坑**：`cpw.mods.fml.client` 的类来自**已签名**的 Forge
+universal jar（`META-INF/FORGE.SF` / `FORGE.DSA`），而 vanilla `minecraft.jar` 的签名在 LaunchWrapper
+加载时被剥离——所以 vanilla 包能放桥接类，Forge 包不能。JVM 的 `checkCerts` 拒绝把无签名类放进已有
+签名类的包，抛 `SecurityException`：**加载即崩溃**，不是可以降级的错误。于是 Forge 的类只能走反射，
+而且反射名必须是**产物里真实存在的名字**（从 class 常量池读出，不是猜）：
+
+| 成员 | 产物里的名字 | 怎么用 |
+|---|---|---|
+| `left` / `bottom` / `slotHeight` | 稳定 | 反射读 |
+| `getSize()` / `elementClicked(int, boolean)` | 稳定 | 反射调 |
+| `top` / `listWidth` | **被重映射成 `field_*`** | 用不了——条目顶边改由 public 的 `func_27256_c` 二分反推，右边界用它探测 |
+
+`func_27256_c` 本身是 public，所以条目几何全部由它推导，Forge 改行距也不会跟着错。
 
 **reobf 行为已在产物上验证**（不是推断）：从 reobf 后的 jar 反汇编，调用点确实被改写成 SRG：
 

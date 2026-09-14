@@ -40,7 +40,7 @@ plugins {
 | `usesMixins`（带 s） | `useMixins` |
 | `channel` + `mappingsVersion` | `mcp.mappingVersion` |
 
-本项目现值：`modName = Controller GTNH`、`modId = controllergtnh`、`modVersion = 0.4.4`、
+本项目现值：`modName = Controller GTNH`、`modId = controllergtnh`、`modVersion`（与 `build.gradle.kts` 的 `version` 同步）、
 `modGroup = com.controllergtnh`、`generateGradleTokenClass = com.controllergtnh.Tags`、
 `minecraftVersion = 1.7.10`、`forgeVersion = 10.13.4.1614`、`channel = stable` +
 `mappingsVersion = 12`、`enableModernJavaSyntax = jabel`、`usesMavenPublishing = false`
@@ -191,12 +191,12 @@ if (configuration.relocateShadowedDependencies) {                            // 
 cd /home/oyxl/Projects/Controller-GTNH
 ./gradlew spotlessApply build
 ./gradlew test
-cp build/libs/controllergtnh-0.4.4.jar \
+cp build/libs/controllergtnh-$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts).jar \
    /mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/1.7.10/minecraft/mods/controllergtnh.jar
 ```
 
 `spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **105 个**纯 JVM
-测试，不需要 Minecraft 或手柄。当前主产物是 `build/libs/controllergtnh-0.4.4.jar`。部署路径已从
+测试，不需要 Minecraft 或手柄。当前主产物是 `build/libs/controllergtnh-<version>.jar`，版本在 `build.gradle.kts` 显式声明。部署路径已从
 WSL **实测可写**；PrismLauncher OneSix 布局使用 `minecraft/`，不是 `.minecraft/`。
 
 以上包含用户名 `user` 的路径是本机布局；其他人必须替换成自己的 PrismLauncher 安装位置。

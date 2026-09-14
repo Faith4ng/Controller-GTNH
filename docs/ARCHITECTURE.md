@@ -47,7 +47,7 @@ RenderTickEvent.END  ──┤
 
 | 决定 | 实现 | 为什么 |
 |---|---|---|
-| **零 Mixin、零 ASM、零字节码改写** | 把桥接类放进 vanilla 包（`net.minecraft.client.gui.*`），靠**包内可见**调 `GuiScreen` 的 protected 方法；调用点经 SRG 重映射后对玩家有效 | `usesMixins = false`；MVP 不需要改 vanilla 逻辑，只需要**调用**它。少一个 ASM 依赖少一类崩溃 |
+| **零 Mixin、零 ASM、零字节码改写** | 把桥接类放进 vanilla 包（`net.minecraft.client.gui.*`），靠**包内可见**调 `GuiScreen` 的 protected 方法；调用点经 SRG 重映射后对玩家有效。**Forge 自己的包不能这么做**（jar 有签名，见 `DECISIONS.md` §二十二），那里只能用反射 | `usesMixins = false`；MVP 不需要改 vanilla 逻辑，只需要**调用**它。少一个 ASM 依赖少一类崩溃 |
 | **零线程，HID 在主线程非阻塞读** | `Hid4JavaLink` 显式 `setNonBlocking(true)`，`read(buf, 0)` | 独立读取线程要处理同步、生命周期、退出清理，而 MC 的 tick 本身已提供稳定节拍 |
 | **抽象帧 `ControllerState` 字段固定** | 不可变 final 字段（buttons / 双摇杆 / 双扳机 / 双触控板 / IMU / `playerIndex`），无 `capabilities` | 当前只有一个真实 backend（Triton）。Xbox 手柄支持尚未实现，`capabilities` 是那时的设计，现在加了就是空壳 |
 | **按键注入走玩家自己的键位** | `KeyBinding.setKeyBindState(gs.keyBindXxx.getKeyCode(), …)` + `onTick`；未绑定的 code==0 直接跳过 | 尊重玩家的键位配置；不伪造 OS 键盘事件 |
