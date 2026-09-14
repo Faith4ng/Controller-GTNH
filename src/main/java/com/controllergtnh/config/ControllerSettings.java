@@ -34,6 +34,14 @@ public final class ControllerSettings {
     public double sprintThreshold = 0.90;
 
     public double lookSpeed = 1.0;
+    /** Effective horizontal camera degrees per second at full right-stick deflection. */
+    public double stickLookSpeed = 220.0;
+    /** Independent scaled radial dead zone for right-stick camera movement. */
+    public double stickLookDeadzone = 0.15;
+    /** Right-stick response exponent; values above one retain fine control near the centre. */
+    public double stickLookCurve = 1.5;
+    /** Right-stick pitch speed as a ratio of yaw speed. */
+    public double verticalLookRatio = 0.85;
     /** Pointer speed in GUIs, on top of the built-in gain. */
     public double guiCursorSpeed = 1.0;
     /**
@@ -107,11 +115,7 @@ public final class ControllerSettings {
                     "Master switch. With it off no controller is ever opened, so the mod costs nothing.")
                 .getBoolean(true);
             stickDeadzone = cfg
-                .get(
-                    CAT_MOVEMENT,
-                    "stickDeadzone",
-                    0.20,
-                    "Radial dead zone applied to both sticks before any action is read from them.")
+                .get(CAT_MOVEMENT, "stickDeadzone", 0.20, "Radial dead zone for left-stick digital movement actions.")
                 .getDouble(0.20);
             stickActivation = cfg
                 .get(
@@ -140,6 +144,32 @@ public final class ControllerSettings {
                     1.0,
                     "Multiplier on top of the vanilla mouse sensitivity, not a replacement for it.")
                 .getDouble(1.0);
+            stickLookSpeed = cfg.get(
+                CAT_LOOK,
+                "stickLookSpeed",
+                220.0,
+                "Effective horizontal camera degrees per second at full deflection when vanilla mouse sensitivity is 50% and lookSpeed is 1.0.")
+                .getDouble(220.0);
+            stickLookDeadzone = cfg.get(
+                CAT_LOOK,
+                "stickLookDeadzone",
+                0.15,
+                "Independent radial dead zone for right-stick look; travel outside it is scaled back to the full 0..1 range.")
+                .getDouble(0.15);
+            stickLookCurve = cfg
+                .get(
+                    CAT_LOOK,
+                    "stickLookCurve",
+                    1.5,
+                    "Right-stick response curve exponent; values above 1 retain fine control near the centre.")
+                .getDouble(1.5);
+            verticalLookRatio = cfg
+                .get(
+                    CAT_LOOK,
+                    "verticalLookRatio",
+                    0.85,
+                    "Right-stick pitch speed divided by yaw speed; this does not affect trackpad look.")
+                .getDouble(0.85);
             assistedCursor = cfg.get(
                 CAT_LOOK,
                 "assistedCursor",
@@ -211,6 +241,10 @@ public final class ControllerSettings {
         stickActivation = bounded(stickActivation, 0.05, 1.0);
         sprintThreshold = bounded(sprintThreshold, 0.1, 1.0);
         lookSpeed = bounded(lookSpeed, 0.05, 8.0);
+        stickLookSpeed = bounded(stickLookSpeed, 30.0, 600.0);
+        stickLookDeadzone = bounded(stickLookDeadzone, 0.0, 0.5);
+        stickLookCurve = bounded(stickLookCurve, 1.0, 3.0);
+        verticalLookRatio = bounded(verticalLookRatio, 0.25, 1.5);
         guiCursorSpeed = bounded(guiCursorSpeed, 0.1, 5.0);
         snapRadius = bounded(snapRadius, 0.0, 80.0);
         hurtHapticStrength = bounded(hurtHapticStrength, 0.0, 1.0);

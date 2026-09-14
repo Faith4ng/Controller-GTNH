@@ -22,19 +22,14 @@ import com.controllergtnh.triton.TritonProtocol;
  */
 public final class LookControl {
 
-    /** Degrees for one full trackpad sweep, before the vanilla sensitivity curve is applied. */
+    /** Mouse-input units for one full trackpad sweep, before vanilla sensitivity is applied. */
     public static final float DEGREES_PER_SWEEP = 280f;
 
     /**
-     * Degrees per second at full right-stick deflection, used when the pad is not preferred.
-     *
-     * <p>
-     * Raised from 220 on request, so the camera keeps pace as the pointer gets slower. The two are
-     * unrelated settings that happen to be tuned in the same session: this one is steering a view
-     * that the player is already looking at, where overshoot is cheap, and the other is aiming at a
-     * sixteen pixel slot, where it is not.
+     * Scale applied internally by {@code Entity.setAngles}; pending values are its input units, not
+     * effective camera degrees.
      */
-    public static final float STICK_DEGREES_PER_SECOND = 330f;
+    public static final float ENTITY_ANGLE_SCALE = 0.15f;
 
     /** Pad positions live in 0..1 with the centre at 0.5. */
     private static final float PAD_CENTRE = 0.5f;
@@ -52,7 +47,7 @@ public final class LookControl {
     private float lastX;
     private float lastY;
 
-    /** Accumulated degrees since the last {@link #consume()}, in mouse-delta units. */
+    /** Accumulated movement since the last {@link #consumeYaw()}, in Entity.setAngles input units. */
     public float pending;
 
     /** Pending vertical movement, positive = look up. */
@@ -70,8 +65,13 @@ public final class LookControl {
      * @param preferPad             true to steer with the right trackpad whenever a finger is on it, and fall
      *                              back to the right stick the rest of the time; false to always use the stick
      * @param secondsSinceLastFrame only used by the stick path
+     * @param stickLookSpeed        effective horizontal camera degrees per second at full stick deflection
+     * @param stickLookDeadzone     independent radial dead zone for the right stick
+     * @param stickLookCurve        response exponent applied after scaled dead-zone remapping
+     * @param verticalLookRatio     stick pitch speed divided by stick yaw speed
      */
-    public void update(ControllerState s, boolean preferPad, float secondsSinceLastFrame) {
+    public void update(ControllerState s, boolean preferPad, float secondsSinceLastFrame, double stickLookSpeed,
+        double stickLookDeadzone, double stickLookCurve, double verticalLookRatio) {
         boolean touched = (s.buttons & TritonProtocol.BTN_TOUCH_RIGHT_PAD) != 0;
         if (preferPad && touched) {
             updateFromPad(s);
@@ -79,7 +79,13 @@ public final class LookControl {
             // Not "pad or stick" but "pad, otherwise stick": a player who never touches the pad
             // should still be able to look around, and the hand-off has to be free of a camera
             // snap at the moment the finger lands or lifts.
-            updateFromStick(s, secondsSinceLastFrame);
+            updateFromStick(
+                s,
+                secondsSinceLastFrame,
+                stickLookSpeed,
+                stickLookDeadzone,
+                stickLookCurve,
+                verticalLookRatio);
         }
     }
 
@@ -120,19 +126,30 @@ public final class LookControl {
         pendingPitch += dy * DEGREES_PER_SWEEP;
     }
 
-    private void updateFromStick(ControllerState s, float secondsSinceLastFrame) {
+    private void updateFromStick(ControllerState s, float secondsSinceLastFrame, double stickLookSpeed,
+        double stickLookDeadzone, double stickLookCurve, double verticalLookRatio) {
         // Leaving the pad ends its gesture, so the next touch seeds instead of snapping the camera
         // to wherever the finger has since moved to.
         tracking = false;
 
         float mx = s.stickRightX;
         float my = -s.stickRightY;
-        float mag = (float) Math.sqrt(mx * mx + my * my);
-        if (mag < 0.15f) {
+        double magnitude = Math.sqrt(mx * mx + my * my);
+        // Axis samples are floats, so compare against the configured boundary in that same domain.
+        double deadzone = (float) stickLookDeadzone;
+        if (magnitude <= deadzone) {
             return;
         }
-        pending += mx * STICK_DEGREES_PER_SECOND * secondsSinceLastFrame;
-        pendingPitch += my * STICK_DEGREES_PER_SECOND * secondsSinceLastFrame;
+
+        double directionX = mx / magnitude;
+        double directionY = my / magnitude;
+        double usableRange = Math.max(1.0 - deadzone, 0.000001);
+        double scaled = Math.min(1.0, (magnitude - deadzone) / usableRange);
+        scaled = Math.max(0.0, scaled);
+        double curved = Math.pow(scaled, stickLookCurve);
+        double inputUnitsPerSecond = stickLookSpeed / ENTITY_ANGLE_SCALE;
+        pending += (float) (directionX * curved * inputUnitsPerSecond * secondsSinceLastFrame);
+        pendingPitch += (float) (directionY * curved * inputUnitsPerSecond * verticalLookRatio * secondsSinceLastFrame);
     }
 
     /** The vanilla sensitivity curve, copied from EntityRenderer so pad look feels like mouse. */

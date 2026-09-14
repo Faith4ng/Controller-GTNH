@@ -419,7 +419,14 @@ public final class ControllerInputHandler {
     }
 
     private void applyLook(Minecraft mc, ControllerState s, float seconds) {
-        look.update(s, settings.preferTrackpadLook, seconds);
+        look.update(
+            s,
+            settings.preferTrackpadLook,
+            seconds,
+            settings.stickLookSpeed,
+            settings.stickLookDeadzone,
+            settings.stickLookCurve,
+            settings.verticalLookRatio);
         float yaw = look.consumeYaw();
         float pitch = look.consumePitch();
         if (yaw == 0f && pitch == 0f) {
@@ -427,10 +434,10 @@ public final class ControllerInputHandler {
         }
         float scale = LookControl.sensitivityScale(mc.gameSettings.mouseSensitivity) * (float) settings.lookSpeed;
         float invert = settings.invertLookY ? -1f : 1f;
-        // Entity.setAngles(yaw, pitch) takes deltas in degrees, the same call EntityRenderer makes
-        // for the mouse, so no patch is needed to move the camera. Its pitch argument is signed the
-        // same way the mouse's is: positive looks up, because setAngles *subtracts* it from
-        // rotationPitch. Passing -pitch here made the camera move opposite to the stick.
+        // Entity.setAngles(yaw, pitch) takes mouse-input units and internally multiplies them by
+        // LookControl.ENTITY_ANGLE_SCALE. Its pitch argument is signed the same way the mouse's is:
+        // positive looks up, because setAngles *subtracts* it from rotationPitch. Passing -pitch
+        // here made the camera move opposite to the stick.
         mc.thePlayer.setAngles(yaw * scale, pitch * scale * invert);
     }
 
