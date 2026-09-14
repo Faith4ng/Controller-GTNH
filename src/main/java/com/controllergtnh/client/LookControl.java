@@ -14,6 +14,10 @@ import com.controllergtnh.triton.TritonProtocol;
  * reference instead of producing a delta, and lifting ends the gesture.
  *
  * <p>
+ * Both inputs carry screen-style Y (down is larger, forward is negative), matching what the
+ * backend hands us, so each path negates it once on the way to a "look up is positive" delta.
+ *
+ * <p>
  * Pure math with no Minecraft types, so the gesture rules are unit-testable.
  */
 public final class LookControl {
@@ -79,7 +83,10 @@ public final class LookControl {
             return; // seed the gesture; a delta from here would be a camera snap
         }
         float dx = s.padRightX - lastX;
-        float dy = s.padRightY - lastY;
+        // Screen-style Y, like the stick's: the pad reports a larger value further down, and the
+        // stick path below negates the same convention. Without this the pad looked upside down
+        // while the stick was correct.
+        float dy = -(s.padRightY - lastY);
         boolean nowCentred = Math.abs(s.padRightX - PAD_CENTRE) < PAD_RELEASE_RADIUS
             && Math.abs(s.padRightY - PAD_CENTRE) < PAD_RELEASE_RADIUS;
         boolean jumped = Math.abs(dx) > PAD_CENTRE_JUMP || Math.abs(dy) > PAD_CENTRE_JUMP;

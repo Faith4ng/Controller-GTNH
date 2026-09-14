@@ -30,6 +30,10 @@ public final class ControllerSettings {
     public double stickDeadzone = 0.20;
     /** Fraction of stick travel that counts as "fully committed" for a digital action. */
     public double stickActivation = 0.55;
+    /** Walk on the inner part of the left stick and sprint on the outer part, with no click. */
+    public boolean sprintOnStickEdge = false;
+    /** How far the stick must travel before that outer ring counts. */
+    public double sprintThreshold = 0.90;
 
     public double lookSpeed = 1.0;
     /** Pointer speed in GUIs, on top of the built-in gain. */
@@ -104,6 +108,19 @@ public final class ControllerSettings {
                     0.55,
                     "How far the stick must move for a digital action (walk, sneak) to count as pressed.")
                 .getDouble(0.55);
+            sprintOnStickEdge = cfg.get(
+                CAT_MOVEMENT,
+                "sprintOnStickEdge",
+                false,
+                "Push the left stick past sprintThreshold to sprint, instead of clicking it. Off by default: it changes how walking feels everywhere, not just while sprinting.")
+                .getBoolean(false);
+            sprintThreshold = cfg
+                .get(
+                    CAT_MOVEMENT,
+                    "sprintThreshold",
+                    0.90,
+                    "Stick travel that counts as the outer ring, when sprintOnStickEdge is on.")
+                .getDouble(0.90);
             lookSpeed = cfg
                 .get(
                     CAT_LOOK,
@@ -156,6 +173,7 @@ public final class ControllerSettings {
     private void clamp() {
         stickDeadzone = bounded(stickDeadzone, 0.0, 0.9);
         stickActivation = bounded(stickActivation, 0.05, 1.0);
+        sprintThreshold = bounded(sprintThreshold, 0.1, 1.0);
         lookSpeed = bounded(lookSpeed, 0.05, 8.0);
         guiCursorSpeed = bounded(guiCursorSpeed, 0.1, 5.0);
         hurtHapticStrength = bounded(hurtHapticStrength, 0.0, 1.0);

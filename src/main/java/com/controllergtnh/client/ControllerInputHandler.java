@@ -72,6 +72,9 @@ public final class ControllerInputHandler {
     /** Previous state of the inventory button, to catch the edge that closes a screen. */
     private boolean inventoryWasDown;
 
+    /** Held from the moment the inventory button closes a screen until it is released again. */
+    private boolean suppressInventory;
+
     public ControllerInputHandler(ControllerSettings settings, BackendProvider provider) {
         this.settings = settings;
         this.provider = provider;
@@ -120,6 +123,7 @@ public final class ControllerInputHandler {
         }
         previousButtons = s.buttons;
 
+        keys.setInventorySuppressed(suppressInventory);
         keys.sample(s, settings, !guiOpen);
         keys.commit();
 
@@ -335,17 +339,18 @@ public final class ControllerInputHandler {
      * D-pad cursor and list scrolling need synthesised key events and are not here yet.
      */
     private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
-        boolean menu = (s.buttons & (TritonProtocol.BTN_MENU | TritonProtocol.BTN_VIEW)) != 0;
+        boolean menu = (s.buttons & TritonProtocol.BTN_MENU) != 0;
         if (menu == menuWasDown) {
             return;
         }
         menuWasDown = menu;
-        if (!menu) {
+        // Closing a screen belongs to the GUI navigator, because going through the screen's own
+        // escape handling is what keeps "are you sure" prompts working. Doing it here as well made
+        // the pause menu appear and vanish again on a single press.
+        if (!menu || guiOpen) {
             return;
         }
-        if (guiOpen) {
-            mc.displayGuiScreen(null);
-        } else if (mc.inGameHasFocus && mc.thePlayer != null) {
+        if (mc.inGameHasFocus && mc.thePlayer != null) {
             mc.displayGuiScreen(new GuiIngameMenu());
         }
     }
@@ -361,7 +366,15 @@ public final class ControllerInputHandler {
     private void applyInventoryToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
         boolean down = (s.buttons & TritonProtocol.BTN_Y) != 0;
         if (down && !inventoryWasDown && guiOpen) {
+            // Minecraft reopens the inventory from the isPressed() poll in this very tick, so the
+            // key has to stop reading as held before the screen goes away. Otherwise the close is
+            // undone immediately and the button appears to only ever open inventories.
+            suppressInventory = true;
+            keys.release(GameKeyInjector.INVENTORY);
             ControllerGtnhGuiBridge.close(mc);
+        }
+        if (!down) {
+            suppressInventory = false;
         }
         inventoryWasDown = down;
     }

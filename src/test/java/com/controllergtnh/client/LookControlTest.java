@@ -1,6 +1,7 @@
 package com.controllergtnh.client;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -85,6 +86,40 @@ public class LookControlTest {
     }
 
     @Test
+    public void pushingTheStickForwardLooksUp() {
+        LookControl c = new LookControl();
+        // Screen-style Y: forward is a negative value, the same convention the mouse uses.
+        c.update(stick(0f, -0.8f), false, 0.05f);
+        assertTrue("forward on the stick must look up", c.pendingPitch > 0f);
+    }
+
+    /**
+     * The pad and the stick have to agree on which way is up. They did not: the pad path skipped the
+     * negation the stick path applies, so one of them was always inverted, and which one depended on
+     * the last convention change.
+     */
+    @Test
+    public void pushingThePadForwardLooksUpToo() {
+        LookControl c = new LookControl();
+        c.update(pad(0.5f, 0.6f, true), true, 0.05f); // seed: finger low on the pad
+        c.update(pad(0.5f, 0.5f, true), true, 0.05f); // moved forward
+        assertTrue("forward on the pad must look up, like forward on the stick", c.pendingPitch > 0f);
+    }
+
+    @Test
+    public void bothInputsAgreeOnLeftAndRight() {
+        LookControl padLook = new LookControl();
+        padLook.update(pad(0.5f, 0.5f, true), true, 0.05f);
+        padLook.update(pad(0.6f, 0.5f, true), true, 0.05f);
+
+        LookControl stickLook = new LookControl();
+        stickLook.update(stick(0.8f, 0f), false, 0.05f);
+
+        assertTrue("pad right must turn right", padLook.pending > 0f);
+        assertTrue("stick right must turn the same way", stickLook.pending > 0f);
+    }
+
+    @Test
     public void firstFrameOfAGestureMovesNothing() {
         LookControl c = new LookControl();
         c.update(pad(0.9f, 0.9f, true), true, 0.05f);
@@ -123,7 +158,10 @@ public class LookControlTest {
         LookControl c = new LookControl();
         c.update(pad(0.5f, 0.5f, true), true, 0.05f);
         c.update(pad(0.6f, 0.4f, true), true, 0.05f);
-        assertEquals("pitch tracks the other axis", -28f, c.pendingPitch, 0.01f);
+        // Moving up the pad is a smaller screen-style Y, and moving up must look up, so the pitch
+        // delta is positive. This assertion used to read -28f, which is what the inverted pad path
+        // produced -- the test was holding the bug in place.
+        assertEquals("pitch tracks the other axis", 28f, c.pendingPitch, 0.01f);
         float yaw = c.consumeYaw();
         assertEquals(0f, c.pending, 0f);
         assertEquals(28f, yaw, 0.01f);

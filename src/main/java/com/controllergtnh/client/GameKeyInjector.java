@@ -23,10 +23,10 @@ import com.controllergtnh.triton.TritonProtocol;
  *
  * <pre>
  *   left stick      walk / strafe        (Y negated: SDL reports stick Y down-positive)
- *   A               jump                 B  sneak
- *   X               attack (left click)  Y  use / place (right click)
- *   L1 / LT / detent   attack            R1 / RT / detent  use
- *   L3              sprint toggle        View  inventory
+ *   A               jump                 B  (unassigned; B used to sneak)
+ *   X / R1          use / place          R2 / L1  attack (R2 by trigger travel)
+ *   L2              sneak                Y  inventory, opens and closes
+ *   L3 or outer ring  sprint             Menu  pause menu (handled outside this class)
  * </pre>
  */
 public final class GameKeyInjector implements ButtonGate.Sink {
@@ -48,6 +48,14 @@ public final class GameKeyInjector implements ButtonGate.Sink {
 
     private final KeyBinding[] bindings = new KeyBinding[SLOT_COUNT];
     private final ButtonGate gate = new ButtonGate(SLOT_COUNT);
+
+    /**
+     * Set while the inventory key is being used to <i>close</i> a screen, until the player lets the
+     * button go. Minecraft polls {@code keyBindInventory.isPressed()} in the same tick our close
+     * runs in, so a key that still reads as held reopens the screen we just dismissed and the
+     * button looks like it can only ever open things.
+     */
+    private boolean inventorySuppressed;
 
     public GameKeyInjector(GameSettings gs) {
         bindings[FORWARD] = gs.keyBindForward;
@@ -74,10 +82,10 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         // this flips Y once to treat "how far forward" as a positive amount.
         double fx = s.stickLeftX;
         double fy = -s.stickLeftY;
+        double mag = Math.sqrt(fx * fx + fy * fy);
+        double act = cfg.stickActivation * 0.5;
+        boolean committed = mag > cfg.stickDeadzone;
         if (allowMovement) {
-            double mag = Math.sqrt(fx * fx + fy * fy);
-            double act = cfg.stickActivation * 0.5;
-            boolean committed = mag > cfg.stickDeadzone;
             gate.sample(FORWARD, committed && fy > act);
             gate.sample(BACK, committed && fy < -act);
             gate.sample(STRAFE_LEFT, committed && fx < -act);
@@ -90,25 +98,42 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         }
 
         // Layout requested after the first hands-on session (docs/CONTROLS.md):
-        // R2 / L1 -> attack, X / R1 -> use, L2 / B -> sneak, Y -> inventory, View -> escape
+        // R2 / L1 -> attack, X / R1 -> use, L2 -> sneak, Y -> inventory
         // Triggers are analogue and only act when pulled past the threshold, which keeps a resting
-        // finger from firing a tool.
+        // finger from firing a tool. B and View are deliberately unassigned now: both were reported
+        // as still bound after the layout change, and "unbound" has to mean unbound.
         boolean attack = allowMovement && (held(s, TritonProtocol.BTN_L1) || s.triggerRight > TRIGGER_PRESS);
         boolean use = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1));
-        boolean sneak = allowMovement && (held(s, TritonProtocol.BTN_B) || s.triggerLeft > TRIGGER_PRESS);
+        boolean sneak = allowMovement && s.triggerLeft > TRIGGER_PRESS;
 
         gate.sample(JUMP, allowMovement && held(s, TritonProtocol.BTN_A));
         gate.sample(SNEAK, sneak);
         gate.sample(ATTACK, attack);
         gate.sample(USE, use);
         // Inventory stays reachable with a GUI open -- closing it is the same key.
-        gate.sample(INVENTORY, held(s, TritonProtocol.BTN_Y));
-        gate.sample(SPRINT, allowMovement && held(s, TritonProtocol.BTN_STICK_LEFT_PRESS));
+        gate.sample(INVENTORY, !inventorySuppressed && held(s, TritonProtocol.BTN_Y));
+        // Sprint either from the stick click, or -- if the player asked for it -- from pushing the
+        // left stick past the outer threshold, which is one axis instead of a separate click.
+        boolean outerRing = cfg.sprintOnStickEdge && allowMovement && mag > cfg.sprintThreshold;
+        gate.sample(SPRINT, allowMovement && (held(s, TritonProtocol.BTN_STICK_LEFT_PRESS) || outerRing));
     }
 
     /** Apply everything sampled since the last commit. Call once per client tick. */
     public void commit() {
         gate.flush(this);
+    }
+
+    public void setInventorySuppressed(boolean suppressed) {
+        this.inventorySuppressed = suppressed;
+    }
+
+    /** Let one action go right now, without waiting for the next sample to notice. */
+    public void release(int slot) {
+        gate.sample(slot, false);
+        KeyBinding kb = bindings[slot];
+        if (kb != null && kb.getKeyCode() != 0) {
+            KeyBinding.setKeyBindState(kb.getKeyCode(), false);
+        }
     }
 
     /** Drop everything: controller vanished, or the window lost focus. */

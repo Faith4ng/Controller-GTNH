@@ -5,6 +5,17 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------------------
+// Version policy
+//
+// Set here rather than derived from git. The derived name was
+// "controllergtnh-v0.0.1-master.24+8477172518-dirty.jar", which told a tester nothing about which
+// behaviour they were holding, and the git part described the commit *before* the build. A jar
+// handed over for testing has to be identifiable from its name alone: bump the patch for every
+// round of fixes, the minor when something actually changes shape.
+// ---------------------------------------------------------------------------------------
+version = "0.2.0"
+
+// ---------------------------------------------------------------------------------------
 // Nested transport jar (docs/DECISIONS.md 十七/十八, docs/findings-JNA.md)
 //
 // hid4java and JNA must NOT be normal dependencies of this mod. JNA cannot be package

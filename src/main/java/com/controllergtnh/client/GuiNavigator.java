@@ -204,8 +204,9 @@ public final class GuiNavigator {
     }
 
     private void handleEscape(GuiScreen gui, ControllerState s) {
-        // Both B and View close a screen, because View is the pad's own escape key elsewhere.
-        boolean down = (s.buttons & (TritonProtocol.BTN_B | TritonProtocol.BTN_VIEW)) != 0;
+        // B is "back out of this screen", and Menu does what it does in the world, so one button
+        // both opens and closes the pause menu. View is unassigned.
+        boolean down = (s.buttons & (TritonProtocol.BTN_B | TritonProtocol.BTN_MENU)) != 0;
         if (down && !escapeWasDown) {
             ControllerGtnhGuiBridge.key(gui, CHAR_ESCAPE, Keyboard.KEY_ESCAPE);
         }
