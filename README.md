@@ -77,7 +77,7 @@ Minecraft **1.7.10 / Forge** 的游戏手柄支持 mod，首发目标设备为 *
 | E7 JNA 隔离 | **CLOSED**——隔离 hid4java、共享游戏侧 JNA |
 | mod 代码 | 协议层 / 嵌套传输 / 按键注入 / 视角手势 / GUI 指针与焦点导航 / 配置界面 均已落地 |
 
-`./gradlew check` green，**105 个单元测试全过**。开发流程 = **WSL 侧开发构建 + Windows 侧 PrismLauncher 测试**（见 `docs/TOOLCHAIN.md` §十一）。
+`./gradlew check` green，**121 个单元测试全过**。开发流程 = **WSL 侧构建与单测 + Windows 侧 `runClient25` 迭代 + PrismLauncher 验收**（见 `docs/TOOLCHAIN.md` §十一）。
 
 **承诺范围：只承诺做到 T1（MVP）**；T2/T3 各为独立可停点。个人项目，无维护承诺——协议逆向自 SDL，Valve 固件更新可能随时破坏兼容性。
 

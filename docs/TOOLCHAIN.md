@@ -183,42 +183,112 @@ if (configuration.relocateShadowedDependencies) {                            // 
 一起回滚了**。原因：把"我提交的版本"当成了"我的最新版本"。
 规矩：撤销他人覆盖前先 `git stash` 或先把自己的工作提交；或者只对**确认被改**的文件做 checkout。
 
-## 十一、开发与测试工作流（2026-09-15 定：WSL 开发 + Windows 测试）
+## 十一、开发与测试工作流（2026-09-15 修订：WSL 构建 + Windows dev 迭代 + Prism 验收）
 
-**WSL 负责编辑、构建和单元测试；Windows 侧 PrismLauncher 负责游戏验收。**
+四层环境，各管一段，**不互相替代**：
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| **WSL** | `/home/oyxl/Projects/Controller-GTNH` | 编辑、`spotlessApply build`、**121 个**纯 JVM 单元测试 |
+| **Windows dev** | `D:\Projects\Controller-GTNH-dev`（GitHub private 同步） | **主开发环境**：`runClient25`，真手柄 / 真 GPU / 可断点 |
+| **最小 Prism** | 轻量 Java 25 实例（lwjgl3ify 3.0.33） | **里程碑验收**：reobf jar + production classloader |
+| **完整 GTNH** | `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 发布前整合包冲突验证（启动慢，不日常用） |
+
+### WSL：构建与单元测试
 
 ```bash
 cd /home/oyxl/Projects/Controller-GTNH
 ./gradlew spotlessApply build
 ./gradlew test
-cp build/libs/controllergtnh-$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts).jar \
-   /mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/1.7.10/minecraft/mods/controllergtnh.jar
 ```
 
-`spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **105 个**纯 JVM
-测试，不需要 Minecraft 或手柄。当前主产物是 `build/libs/controllergtnh-<version>.jar`，版本在 `build.gradle.kts` 显式声明。部署路径已从
-WSL **实测可写**；PrismLauncher OneSix 布局使用 `minecraft/`，不是 `.minecraft/`。
+`spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **121 个**纯 JVM
+测试（11 个测试类），不需要 Minecraft 或手柄。当前主产物是 `build/libs/controllergtnh-<version>.jar`，版本在 `build.gradle.kts` 显式声明。
 
-以上包含用户名 `user` 的路径是本机布局；其他人必须替换成自己的 PrismLauncher 安装位置。
+### 两个 checkout 的同步
+
+主线仓库是 **GitHub private**：`https://github.com/Faith4ng/Controller-GTNH`（`origin`）。
+WSL 侧 commit 后 push，Windows 侧 pull。`v0.0.1` tag 已推送——GTNHGradle 的 `GitVersionModule`
+要求仓库至少有一个 tag，Windows clone **必须带 tag** 才能构建。
+
+- 两个 clone **不共享 working tree**（OneDrive 目录禁放）；两侧 `~/.gradle` 与 `run/` 各自独立，但**不要同时在两端跑 Gradle**。
+- 两侧 `version` 串必须一起 bump，否则会拿旧 jar 测新代码（§八 的老教训）。
+
+### Windows dev：主开发环境
+
+```powershell
+cd D:\Projects\Controller-GTNH-dev
+git pull
+.\gradlew.bat spotlessApply build
+.\gradlew.bat runClient25
+```
+
+**主命令是 `runClient25`，不是 `runClient`。** GTNHGradle 的 `ModernJavaModule` 给 `runClient25`
+注入 lwjgl3ify + Hodgepodge + 现代 JVM 参数，运行在 **Java 25 + LWJGL3 + `org.lwjglx` 兼容层**上，
+与玩家在 GTNH 里的实际路径同构；`runClient` 是 **Java 8 + LWJGL2** 的老基线。
+
+日常开发以 `runClient25` 为准；`runClient` 只作 **Java 8 / LWJGL2 对照**，用来判断某个行为是不是
+兼容层引入的。任务清单（`./gradlew tasks --all` 实测）：
+
+```
+runClient      Runs the deobfuscated client with your mod
+runClient17    Runs the modded client using modern Java, lwjgl3ify and Hodgepodge
+runClient21    Runs the modded client using modern Java, lwjgl3ify and Hodgepodge
+runClient25    Runs the modded client using modern Java, lwjgl3ify and Hodgepodge
+runObfClient   Runs the Forge obfuscated client with your mod
+```
+
+`run/` 和 `gradle.properties` 中的 `runClientWorkingDirectory` 保持不动。dev 环境的游戏目录是 `run/`。
+
+**dev 环境能证什么、不能证什么**：`runClient25` 仍是 deobfuscated + Gradle 拼的 classpath，
+它证不了 reobf 字节码、Prism 的 `mods/` 扫描与组件栈（RFB / UniMixins 加载顺序）。
+凡属"分发物在玩家路径上是否成立"的问题，一律升级到 Prism 验收，不允许用 dev 绿灯代替。
+
+### Prism 验收
+
+以下路径相对实例根；含用户名 `user` 的路径是本机布局，其他人必须替换成自己的 PrismLauncher 安装位置。
 
 | 实例 | 环境 | 用途 |
 |---|---|---|
-| `C:\Users\user\AppData\Roaming\PrismLauncher\instances\1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify | **vanilla 基线**；E5 后半实验环境 |
-| `C:\Users\user\AppData\Roaming\PrismLauncher\instances\GT_New_Horizons_2.9.0-beta-2_Java_17-25` | lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1** | 现代化基线（GTNH 场景） |
+| `...\instances\1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify；游戏目录 `minecraft\` | **vanilla 基线**；E5 后半实验环境 |
+| `...\instances\GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 243 个 mod；lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1**；游戏目录 `.minecraft\` | 完整 GTNH，发布前验证 |
 
-以下路径相对实例根：
+**轻量 Java 25 验收实例**：由 lwjgl3ify 官方 multimc 模板（3.0.33）+ UniMixins 0.3.1 + 本 mod 的
+reobf jar 组成，不含 GTNH 的 243 个 mod，启动远快于完整包，但保留 lwjgl3ify 组件栈与 Java 25。
+它**不是** ExampleMod 的 deobf `runClient`，而是等价于生产运行时的最小实例。
+
+```bash
+# 从 WSL 部署 reobf jar（实例名以 Prism 导入后的实际名为准）
+cp build/libs/controllergtnh-$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts).jar \
+   "/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/<实例名>/.minecraft/mods/controllergtnh.jar"
+```
+
+注意该实例用 `.minecraft/`，vanilla 实例用 `minecraft/`——两种都是 Prism 合法布局（`gameRoot()` 的
+判定顺序），照原样各投各的即可。部署路径已从 WSL **实测可写**。
+
+以下路径相对实例的游戏目录（vanilla 实例是 `minecraft\`，GTNH 与轻量实例是 `.minecraft\`）：
 
 | 用途 | 路径 |
 |---|---|
-| mod 投放 | `minecraft\mods\` |
-| mod 配置 | `minecraft\config\controllergtnh.cfg` |
-| 游戏日志 | `minecraft\logs\latest.log` |
-| **mod 自己的日志** | `minecraft\logs\fml-client-1.log`（`[ControllerGTNH/]` 开头的行**只在这里**）|
-| 游戏目录 | `minecraft\` |
+| mod 投放 | `mods\` |
+| mod 配置 | `config\controllergtnh.cfg` |
+| 游戏日志 | `logs\latest.log` |
+| **mod 自己的日志** | `logs\fml-client-1.log`（`[ControllerGTNH/]` 开头的行**只在这里**）|
 
 在 Windows 侧启动对应实例并验收现象。需要日志时用编辑器打开，或看 PrismLauncher 控制台；两者都可从 WSL 的 `/mnt/c/...` 直接访问。
 **注意 mod 自己的日志（`[ControllerGTNH/]` 开头，如 `Transport ready:`、`Controller in use:`）只写入
 `fml-client-1.log`，不在 `latest.log` 里。**
 
-Windows 侧有真实 GPU 和手柄，实际手感以 Windows 测试为准。`./gradlew runClient` 保留可用，
-但不作为测试主路径；`run/` 和 `gradle.properties` 中的 `runClientWorkingDirectory` 保持不动。
+Windows 侧有真实 GPU 和手柄，实际手感以 Windows 测试为准。
+
+### 分层验收纪律
+
+| 问题类型 | 在哪里裁决 |
+|---|---|
+| 协议解析、状态机、几何计算 | WSL 单元测试 |
+| 真手柄枚举、触觉窗口、GUI 手感（E3 / E6） | Windows dev `runClient25`，**但最终 PASS 需在最小 Prism 复验** |
+| reobf 字节码、嵌套 jar 加载、production classloader | 最小 Prism |
+| 与其他 GTNH mod 的冲突、整合包级兼容 | 完整 GTNH |
+
+E3（jInput 三状态枚举）与 E6（触觉窗口）在 `runClient25` 中开发调试，但**只有最小 Prism 复验通过后才算 PASS**——
+E3 的对象是输入设备枚举，而 lwjgl3ify 恰好会改写输入层，dev 环境的结论不能外推。
