@@ -124,7 +124,7 @@ public final class ControllerSettings {
                 CAT_LOOK,
                 "preferTrackpad",
                 true,
-                "Trackpad controls the camera. With the IMU available this chooses the gyroscope instead, which is closer to a mouse in the hand.")
+                "Right trackpad steers the camera while a finger is on it, and the right stick takes over when it is not. Turn this off to use the stick only.")
                 .getBoolean(true);
             hapticsEnabled = cfg
                 .get(CAT_FEEDBACK, "haptics", true, "Send rumble to the controller when it supports it.")

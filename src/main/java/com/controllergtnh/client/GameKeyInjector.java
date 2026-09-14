@@ -70,7 +70,8 @@ public final class GameKeyInjector implements ButtonGate.Sink {
      *                      blind behind an inventory screen
      */
     public void sample(ControllerState s, ControllerSettings cfg, boolean allowMovement) {
-        // ControllerState carries raw axis convention; forward is positive here.
+        // ControllerState signs the sticks the way Minecraft does, i.e. forward is negative, so
+        // this flips Y once to treat "how far forward" as a positive amount.
         double fx = s.stickLeftX;
         double fy = -s.stickLeftY;
         if (allowMovement) {

@@ -20,6 +20,43 @@ public class LookControlTest {
             .build();
     }
 
+    private static ControllerState stick(float x, float y) {
+        return new ControllerState.Builder().seq(1)
+            .sticks(0f, 0f, x, y)
+            .build();
+    }
+
+    @Test
+    public void stickTakesOverWhenNoFingerIsOnThePad() {
+        LookControl c = new LookControl();
+        // preferPad is on, but nothing is touching the pad: the stick has to work anyway, or a
+        // player who prefers the stick simply cannot look around.
+        c.update(stick(1f, 0f), true, 0.05f);
+        assertEquals(1f * LookControl.STICK_DEGREES_PER_SECOND * 0.05f, c.pending, 0.01f);
+    }
+
+    @Test
+    public void aFingerOnThePadSilencesTheStick() {
+        LookControl c = new LookControl();
+        // Both inputs at once: the pad wins, because the hands are on it on purpose.
+        ControllerState both = new ControllerState.Builder().seq(1)
+            .buttons(TritonProtocol.BTN_TOUCH_RIGHT_PAD)
+            .sticks(0f, 0f, 1f, 0f)
+            .padRight(0.5f, 0.5f, 0.3f)
+            .build();
+        c.update(both, true, 0.05f);
+        assertEquals("seeding the touch moves nothing, and the stick must not slip through", 0f, c.pending, 0f);
+    }
+
+    @Test
+    public void movingTheStickBackToCentreStopsTheCamera() {
+        LookControl c = new LookControl();
+        c.update(stick(0f, 1f), true, 0.05f);
+        c.consumePitch();
+        c.update(stick(0f, 0.05f), true, 0.05f); // inside the stick deadzone
+        assertEquals(0f, c.pendingPitch, 0.001f);
+    }
+
     @Test
     public void firstFrameOfAGestureMovesNothing() {
         LookControl c = new LookControl();

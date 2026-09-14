@@ -64,6 +64,24 @@ public class TritonProtocolTest {
     }
 
     @Test
+    public void stickYIsNegativeWhenPushedForward() {
+        // The controller reports forward as a positive raw value (XInput's sense), while everything
+        // in this mod follows the mouse-like sense where forward is negative.
+        assertEquals(-1f, TritonProtocol.stickY((short) 0x7FFF), 0.001f);
+        assertEquals(1f, TritonProtocol.stickY((short) 0x8000), 0.001f);
+
+        // Testing the helper alone would have missed the first attempt at this fix, where the
+        // helper was added and the call site was not. So drive it through a real frame too.
+        byte[] pushedForward = ScriptedHidLink.fromHex(REAL_STATE_FRAME);
+        pushedForward[12] = (byte) 0xFF;
+        pushedForward[13] = 0x7F; // stickLeftY := 0x7FFF, full forward
+        TritonProtocol.Frame f = TritonProtocol.parse(pushedForward, pushedForward.length);
+        assertNotNull(f);
+        assertEquals(-1f, f.toState().stickLeftY, 0.001f);
+        assertEquals("X is untouched by the Y flip", 0.013f, f.toState().stickLeftX, 0.0005f);
+    }
+
+    @Test
     public void quaternionIsQ15NotTheCommunityFourteenBitScale() {
         // Measured: identity rotation arrives as W = 0x7FFF. Under a 14-bit scale that would
         // be 2.0, which is not a unit quaternion.

@@ -278,7 +278,7 @@ public final class TritonProtocol {
                 .timestampUs(timestampUs)
                 .buttons(buttons)
                 .triggers(trigger(triggerLeftRaw), trigger(triggerRightRaw))
-                .sticks(stick(stickLeftXRaw), stick(stickLeftYRaw), stick(stickRightXRaw), stick(stickRightYRaw))
+                .sticks(stick(stickLeftXRaw), stickY(stickLeftYRaw), stick(stickRightXRaw), stickY(stickRightYRaw))
                 .padLeft(padX(padLeftXRaw), padY(padLeftYRaw), pressure(padLeftPressureRaw))
                 .padRight(padX(padRightXRaw), padY(padRightYRaw), pressure(padRightPressureRaw))
                 .imu(
@@ -442,6 +442,19 @@ public final class TritonProtocol {
 
     public static float stick(short raw) {
         return raw / 32768f;
+    }
+
+    /**
+     * Stick Y axis, where <b>forward is negative</b>.
+     *
+     * <p>
+     * The controller reports forward/up as a positive number (the XInput convention), while this
+     * mod follows the sense Minecraft's own mouse and forward key use, so the sign is flipped once,
+     * here. Measured rather than assumed: with the raw sign kept, pushing the left stick forward
+     * walked backwards, which is what {@code AxisCheck} exists to pin down.
+     */
+    public static float stickY(short raw) {
+        return -raw / 32768f;
     }
 
     /**

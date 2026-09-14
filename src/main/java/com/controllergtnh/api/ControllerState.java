@@ -33,7 +33,14 @@ public final class ControllerState {
 
     public final float triggerLeft;
     public final float triggerRight;
+    /**
+     * Both sticks, in one consistent sense: X grows to the right and Y grows downwards, so pushing
+     * forward gives a negative Y. That matches how Minecraft's mouse deltas and forward key are
+     * signed, which is why consumers can use these directly. The trackpad fields below are the
+     * exception -- they are absolute positions with Y growing upwards.
+     */
     public final float stickLeftX;
+
     public final float stickLeftY;
     public final float stickRightX;
     public final float stickRightY;

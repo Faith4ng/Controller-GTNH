@@ -43,44 +43,55 @@ public final class LookControl {
     /**
      * Feed one report.
      *
-     * @param usePad                true to read the right trackpad, false to drive the camera from the
-     *                              right stick as a velocity
+     * @param preferPad             true to steer with the right trackpad whenever a finger is on it, and fall
+     *                              back to the right stick the rest of the time; false to always use the stick
      * @param secondsSinceLastFrame only used by the stick path
      */
-    public void update(ControllerState s, boolean usePad, float secondsSinceLastFrame) {
-        if (usePad) {
-            boolean touched = (s.buttons & TritonProtocol.BTN_TOUCH_RIGHT_PAD) != 0;
-            if (!touched) {
-                tracking = false;
-                return;
-            }
-            if (!tracking) {
-                tracking = true;
-                lastX = s.padRightX;
-                lastY = s.padRightY;
-                return; // seed the gesture; a delta from here would be a camera snap
-            }
-            float dx = s.padRightX - lastX;
-            float dy = s.padRightY - lastY;
+    public void update(ControllerState s, boolean preferPad, float secondsSinceLastFrame) {
+        boolean touched = (s.buttons & TritonProtocol.BTN_TOUCH_RIGHT_PAD) != 0;
+        if (preferPad && touched) {
+            updateFromPad(s);
+        } else {
+            // Not "pad or stick" but "pad, otherwise stick": a player who never touches the pad
+            // should still be able to look around, and the hand-off has to be free of a camera
+            // snap at the moment the finger lands or lifts.
+            updateFromStick(s, secondsSinceLastFrame);
+        }
+    }
+
+    private void updateFromPad(ControllerState s) {
+        if (!tracking) {
+            tracking = true;
             lastX = s.padRightX;
             lastY = s.padRightY;
-            // A pad coordinate can jump by close to a full sweep when the finger crosses the
-            // seam between the sensor's two halves; treat anything implausible as a new touch.
-            if (Math.abs(dx) > 0.5f || Math.abs(dy) > 0.5f) {
-                return;
-            }
-            pending += dx * DEGREES_PER_SWEEP;
-            pendingPitch += dy * DEGREES_PER_SWEEP;
-        } else {
-            float mx = s.stickRightX;
-            float my = -s.stickRightY;
-            float mag = (float) Math.sqrt(mx * mx + my * my);
-            if (mag < 0.15f) {
-                return;
-            }
-            pending += mx * STICK_DEGREES_PER_SECOND * secondsSinceLastFrame;
-            pendingPitch += my * STICK_DEGREES_PER_SECOND * secondsSinceLastFrame;
+            return; // seed the gesture; a delta from here would be a camera snap
         }
+        float dx = s.padRightX - lastX;
+        float dy = s.padRightY - lastY;
+        lastX = s.padRightX;
+        lastY = s.padRightY;
+        // A pad coordinate can jump by close to a full sweep when the finger crosses the
+        // seam between the sensor's two halves; treat anything implausible as a new touch.
+        if (Math.abs(dx) > 0.5f || Math.abs(dy) > 0.5f) {
+            return;
+        }
+        pending += dx * DEGREES_PER_SWEEP;
+        pendingPitch += dy * DEGREES_PER_SWEEP;
+    }
+
+    private void updateFromStick(ControllerState s, float secondsSinceLastFrame) {
+        // Leaving the pad ends its gesture, so the next touch seeds instead of snapping the camera
+        // to wherever the finger has since moved to.
+        tracking = false;
+
+        float mx = s.stickRightX;
+        float my = -s.stickRightY;
+        float mag = (float) Math.sqrt(mx * mx + my * my);
+        if (mag < 0.15f) {
+            return;
+        }
+        pending += mx * STICK_DEGREES_PER_SECOND * secondsSinceLastFrame;
+        pendingPitch += my * STICK_DEGREES_PER_SECOND * secondsSinceLastFrame;
     }
 
     /** The vanilla sensitivity curve, copied from EntityRenderer so pad look feels like mouse. */
