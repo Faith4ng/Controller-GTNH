@@ -8,6 +8,7 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 
 import cpw.mods.fml.client.GuiScrollingList;
+import cpw.mods.fml.client.config.GuiConfigEntries;
 
 /**
  * Drives a {@link GuiScreen}'s input handling from the controller.
@@ -312,14 +313,43 @@ public final class ControllerGtnhGuiBridge {
         return list.left + list.width / 2;
     }
 
+    /** Left edge of the entry's primary controller target. */
+    public static int entryTargetLeft(GuiSlot list, int index) {
+        if (list instanceof GuiConfigEntries) {
+            GuiConfigEntries entries = (GuiConfigEntries) list;
+            if (entries.getListEntry(index) instanceof GuiConfigEntries.CategoryEntry) {
+                return entries.getListWidth() / 2 - 150;
+            }
+            return entries.controlX;
+        }
+        return entryCentreX(list) - list.getListWidth() / 2;
+    }
+
+    /** Width of the entry's primary controller target. */
+    public static int entryTargetWidth(GuiSlot list, int index) {
+        if (list instanceof GuiConfigEntries) {
+            GuiConfigEntries entries = (GuiConfigEntries) list;
+            if (entries.getListEntry(index) instanceof GuiConfigEntries.CategoryEntry) {
+                return 300;
+            }
+            return Math.max(1, entries.controlWidth);
+        }
+        return list.getListWidth();
+    }
+
+    /** Height of the entry's primary controller target. */
+    public static int entryTargetHeight(GuiSlot list, int index) {
+        return list instanceof GuiConfigEntries ? 18 : list.slotHeight;
+    }
+
     /**
      * Selects the entry of a scrolling list that sits at a point, and optionally opens it as well.
      *
      * <p>
-     * The list's own click handler distinguishes a single click from a double one, and does different
-     * things with them: the world list selects a world on one click and <i>loads</i> it on two. The
-     * caller therefore has both halves available -- selecting on the first press is what makes the
-     * buttons that depend on a selection appear in time for the second one.
+     * Plain lists distinguish a single click from a double one, and do different things with them:
+     * the world list selects a world on one click and <i>loads</i> it on two. Extended lists instead
+     * dispatch a real press and release to their entry exactly once; treating {@code open} as a
+     * second press would immediately undo toggles such as Forge's boolean config entry.
      *
      * <p>
      * The index comes from the list itself, using the same coordinate-to-entry function it uses to
@@ -329,6 +359,15 @@ public final class ControllerGtnhGuiBridge {
     public static void activateListEntry(GuiSlot list, int x, int y, boolean open) {
         int index = list.func_148124_c(x, y);
         if (index < 0) {
+            return;
+        }
+        if (list instanceof GuiListExtended) {
+            GuiListExtended extended = (GuiListExtended) list;
+            extended.func_148179_a(x, y, 0);
+            if (list instanceof GuiConfigEntries) {
+                ((GuiConfigEntries) list).mouseClicked(x, y, 0);
+            }
+            extended.func_148181_b(x, y, 0);
             return;
         }
         list.elementClicked(index, false, x, y);

@@ -148,20 +148,16 @@ public final class GuiNavigator {
         for (int l = 0; l < lists.size(); l++) {
             GuiSlot list = lists.get(l);
             int count = ControllerGtnhGuiBridge.entryCount(list);
-            int centreX = ControllerGtnhGuiBridge.entryCentreX(list);
-            int listWidth = ControllerGtnhGuiBridge.listWidth(list);
             for (int i = 0; i < count; i++) {
                 int centreY = ControllerGtnhGuiBridge.entryCentreY(list, i);
                 if (centreY < list.top || centreY > list.bottom) {
                     continue; // scrolled out of view: there is nothing on screen to point at
                 }
-                targets.add(
-                    new GuiFocus.Target(
-                        centreX - listWidth / 2f,
-                        centreY - list.slotHeight / 2f,
-                        listWidth,
-                        list.slotHeight,
-                        list));
+                int targetLeft = ControllerGtnhGuiBridge.entryTargetLeft(list, i);
+                int targetWidth = ControllerGtnhGuiBridge.entryTargetWidth(list, i);
+                int targetHeight = ControllerGtnhGuiBridge.entryTargetHeight(list, i);
+                float entryTop = centreY - list.slotHeight / 2f;
+                targets.add(new GuiFocus.Target(targetLeft, entryTop, targetWidth, targetHeight, list));
             }
         }
         if (ControllerGtnhGuiBridge.forgeListsReadable()) {
