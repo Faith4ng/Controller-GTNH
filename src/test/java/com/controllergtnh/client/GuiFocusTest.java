@@ -64,6 +64,43 @@ public class GuiFocusTest {
             GuiFocus.next(targets, here.centreX(), here.centreY(), GuiFocus.RIGHT));
     }
 
+    /**
+     * A menu like the in-game one: wide button, then a row of two narrow ones, then wide again.
+     *
+     * <p>
+     * Pressing down from the wide button has to reach the pair below it, not the next wide button.
+     * This is the case a single scoring formula gets wrong, and it was reported from the screen.
+     */
+    @Test
+    public void pressingDownFromAWideButtonReachesTheNarrowPairBelow() {
+        List<Target> targets = new ArrayList<Target>();
+        Target wideTop = new Target(0f, 0f, 200f, 20f, "resume");
+        Target narrowLeft = new Target(0f, 24f, 98f, 20f, "options");
+        Target narrowRight = new Target(102f, 24f, 98f, 20f, "stats");
+        Target wideBottom = new Target(0f, 48f, 200f, 20f, "quit");
+        targets.add(wideTop);
+        targets.add(narrowLeft);
+        targets.add(narrowRight);
+        targets.add(wideBottom);
+        assertSame(
+            "the pair directly below, not the wide button below that",
+            narrowLeft,
+            GuiFocus.next(targets, wideTop.centreX(), wideTop.centreY(), GuiFocus.DOWN));
+    }
+
+    @Test
+    public void theLeftOfAPairIsPreferredWhenEquallyClose() {
+        List<Target> targets = new ArrayList<Target>();
+        Target wide = new Target(0f, 0f, 200f, 20f, "wide");
+        // Two narrow buttons whose centres are equidistant from the wide one's centre.
+        Target left = new Target(50f, 24f, 60f, 20f, "left");
+        Target right = new Target(90f, 24f, 60f, 20f, "right");
+        targets.add(wide);
+        targets.add(left);
+        targets.add(right);
+        assertSame("ties go left", left, GuiFocus.next(targets, wide.centreX(), wide.centreY(), GuiFocus.DOWN));
+    }
+
     @Test
     public void nothingThatWayReturnsNull() {
         List<Target> row = rowOfThree();

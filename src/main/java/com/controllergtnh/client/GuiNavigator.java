@@ -54,6 +54,15 @@ public final class GuiNavigator {
     private float lastPadX;
     private float lastPadY;
     private boolean clickWasDown;
+
+    /** How long after a click another one on the same spot counts as a double click. */
+    private static final long DOUBLE_CLICK_MS = 600L;
+
+    private long lastClickMs;
+
+    private int lastClickX = Integer.MIN_VALUE;
+
+    private int lastClickY = Integer.MIN_VALUE;
     private boolean escapeWasDown;
     private int heldButton = -1;
     private long heldSinceMs;
@@ -240,6 +249,7 @@ public final class GuiNavigator {
 
     /** Makes a target the focus, remembering only where it is. */
     private void adopt(GuiFocus.Target target) {
+        focusOwner = target.owner;
         focusX = target.centreX();
         focusY = target.centreY();
         focusWidth = target.width;
@@ -398,7 +408,14 @@ public final class GuiNavigator {
      */
     public void drawHighlight() {
         if (focusPlaced) {
-            drawBox(focusX - focusWidth / 2f, focusY - focusHeight / 2f, focusWidth, focusHeight);
+            // Drawn a little outside the target and thicker than a hairline: a one-pixel box around a
+            // sixteen-pixel slot competes with the slot's own border instead of standing out from it.
+            float pad = 1.5f;
+            drawBox(
+                focusX - focusWidth / 2f - pad,
+                focusY - focusHeight / 2f - pad,
+                focusWidth + pad * 2f,
+                focusHeight + pad * 2f);
             return;
         }
         if (!snapped || !cursor.isPlaced()) {
@@ -412,10 +429,10 @@ public final class GuiNavigator {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glLineWidth(2f);
+        GL11.glLineWidth(3f);
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawing(GL11.GL_LINE_LOOP);
-        tessellator.setColorRGBA_F(1f, 1f, 1f, 0.9f);
+        tessellator.setColorRGBA_F(1f, 1f, 1f, 0.95f);
         tessellator.addVertex(left, top, 0.0);
         tessellator.addVertex(left + width, top, 0.0);
         tessellator.addVertex(left + width, top + height, 0.0);
@@ -452,6 +469,9 @@ public final class GuiNavigator {
     private float focusWidth;
 
     private float focusHeight;
+
+    /** What the focus is on, so a click can be routed to it rather than to a bare coordinate. */
+    private Object focusOwner;
 
     private int focusRepeatCountdown;
 
@@ -580,6 +600,20 @@ public final class GuiNavigator {
         boolean down = (s.buttons & (TritonProtocol.BTN_A | TritonProtocol.BTN_CLICK_RIGHT_PAD)) != 0;
         long now = Minecraft.getSystemTime();
         if (down && !clickWasDown) {
+            boolean sameSpot = Math.abs(cursor.x() - lastClickX) <= 3 && Math.abs(cursor.y() - lastClickY) <= 3;
+            boolean quick = now - lastClickMs <= DOUBLE_CLICK_MS;
+            if (sameSpot && quick && focusOwner instanceof GuiSlot) {
+                // Aiming at a world and pressing the button means opening it, and the list itself only
+                // loads a world on a double click. The decision is made here because a player pointing
+                // at a row with a stick should not also have to press twice in quick succession.
+                ControllerGtnhGuiBridge.activateListEntry((GuiSlot) focusOwner, cursor.x(), cursor.y());
+                lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
+                clickWasDown = down;
+                return;
+            }
+            lastClickMs = now;
+            lastClickX = cursor.x();
+            lastClickY = cursor.y();
             heldButton = BUTTON_LEFT;
             heldSinceMs = now;
             ControllerGtnhGuiBridge.press(gui, cursor.x(), cursor.y(), heldButton);

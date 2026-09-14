@@ -72,6 +72,17 @@ public final class ControllerInputHandler {
     /** Timestamp of the previous rendered frame, so stick look does not depend on frame rate. */
     private long lastRenderMs;
 
+    /** Ticks before a held d-pad direction steps the hotbar again, and between repeats. */
+    private static final int HOTBAR_REPEAT_DELAY = 8;
+
+    private static final int HOTBAR_REPEAT_RATE = 4;
+
+    private boolean dpadLeftWasDown;
+
+    private boolean dpadRightWasDown;
+
+    private int hotbarRepeatCountdown;
+
     /** Previous state of the inventory button, to catch the edge that closes a screen. */
     private boolean inventoryWasDown;
 
@@ -153,6 +164,7 @@ public final class ControllerInputHandler {
             // second is a visibly steppy camera while the mouse runs at frame rate.
         }
         applyMenuToggle(mc, s, guiOpen);
+        applyHotbarStep(mc, s, guiOpen);
         maybeLogDiagnostics(s);
     }
 
@@ -426,6 +438,45 @@ public final class ControllerInputHandler {
         } else if (mc.inGameHasFocus && mc.thePlayer != null) {
             mc.displayGuiScreen(new GuiIngameMenu());
         }
+    }
+
+    /**
+     * The d-pad's left and right step through the held item, doing what the mouse wheel does.
+     *
+     * <p>
+     * Not a key press: the wheel is not a key, and Minecraft applies it by calling
+     * {@code changeCurrentItem}, which wraps around the nine slots and sends the packet that tells the
+     * server what is now in hand. Calling the same method gets the same behaviour, wrap and packet
+     * included, rather than approximating it with the number keys.
+     */
+    private void applyHotbarStep(Minecraft mc, ControllerState s, boolean guiOpen) {
+        boolean left = (s.buttons & TritonProtocol.BTN_DPAD_LEFT) != 0;
+        boolean right = (s.buttons & TritonProtocol.BTN_DPAD_RIGHT) != 0;
+        if (guiOpen || mc.thePlayer == null || !mc.inGameHasFocus) {
+            dpadLeftWasDown = left;
+            dpadRightWasDown = right;
+            hotbarRepeatCountdown = 0;
+            return;
+        }
+        int step = 0;
+        if (left && !dpadLeftWasDown) {
+            step = 1; // wheel up: the previous slot
+            hotbarRepeatCountdown = HOTBAR_REPEAT_DELAY;
+        } else if (right && !dpadRightWasDown) {
+            step = -1; // wheel down: the next one
+            hotbarRepeatCountdown = HOTBAR_REPEAT_DELAY;
+        } else if (left || right) {
+            // Held: step again on a delay, because nine slots is a long way to press nine times.
+            if (--hotbarRepeatCountdown <= 0) {
+                step = left ? 1 : -1;
+                hotbarRepeatCountdown = HOTBAR_REPEAT_RATE;
+            }
+        }
+        if (step != 0) {
+            mc.thePlayer.inventory.changeCurrentItem(step);
+        }
+        dpadLeftWasDown = left;
+        dpadRightWasDown = right;
     }
 
     /**

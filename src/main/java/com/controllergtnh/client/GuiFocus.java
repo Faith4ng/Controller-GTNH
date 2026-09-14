@@ -22,7 +22,20 @@ public final class GuiFocus {
      * to the right happily jumps three rows up, because that diagonal target was slightly closer
      * than the one directly beside it.
      */
-    private static final float OFF_AXIS_LIMIT = 2.5f;
+    /** Targets within this much of the same line are treated as directly ahead. */
+    private static final float ALIGNED_TOLERANCE = 10f;
+
+    /**
+     * How much further than the closest one a target may lie and still count as being in the same row
+     * or column. Rows of buttons are not always evenly spaced or perfectly level.
+     */
+    private static final float LAYER_SLACK = 12f;
+
+    /**
+     * How far above or below a target must be before it counts as being in another row. Anything
+     * closer is level with the focus, and belongs to a sideways step rather than a vertical one.
+     */
+    private static final float MIN_ROW_GAP = 12f;
 
     /** Targets whose centres are within this many pixels vertically count as the same row. */
     private static final float ROW_TOLERANCE = 10f;
@@ -67,45 +80,98 @@ public final class GuiFocus {
      * @return the target to move to, or null when nothing lies that way
      */
     public static Target next(List<Target> targets, float fromX, float fromY, int direction) {
-        Target best = null;
-        float bestScore = Float.MAX_VALUE;
+        boolean vertical = direction == UP || direction == DOWN;
+        if (vertical) {
+            // Up and down move between rows, and a row is what matters -- not which target is nearest.
+            // From a wide button, the pair of narrow buttons directly below it must win even though a
+            // full-width button two rows down is closer to being straight ahead: that is what a person
+            // sees, and skipping the pair was reported from the menu screen.
+            //
+            // Rows have to be genuinely apart, though. Without the gap below, a button barely above us
+            // and far to the side counts as "the row above", and pressing up teleports across the
+            // screen instead of moving to the button overhead.
+            Target best = null;
+            float bestForward = Float.MAX_VALUE;
+            float bestSideways = Float.MAX_VALUE;
+            for (int i = 0; i < targets.size(); i++) {
+                Target t = targets.get(i);
+                float forward = forward(t, fromX, fromY, direction);
+                if (forward < MIN_ROW_GAP) {
+                    continue; // level with us: that is a sideways step, not a change of row
+                }
+                float sideways = Math.abs(sideways(t, fromX, fromY, direction));
+                if (forward < bestForward - LAYER_SLACK
+                    || (Math.abs(forward - bestForward) <= LAYER_SLACK && sideways < bestSideways)) {
+                    bestForward = Math.min(forward, bestForward);
+                    bestSideways = sideways;
+                    best = t;
+                }
+            }
+            return best;
+        }
+        // Left and right prefer whatever is on the same line, even if something diagonal is nearer.
+        // Stepping sideways through a row of slots should stay in that row.
+        Target aligned = null;
+        float alignedForward = Float.MAX_VALUE;
+        float nearestForward = Float.MAX_VALUE;
         for (int i = 0; i < targets.size(); i++) {
             Target t = targets.get(i);
-            float dx = t.centreX() - fromX;
-            float dy = t.centreY() - fromY;
-            float primary;
-            float secondary;
-            switch (direction) {
-                case LEFT:
-                    primary = -dx;
-                    secondary = Math.abs(dy);
-                    break;
-                case RIGHT:
-                    primary = dx;
-                    secondary = Math.abs(dy);
-                    break;
-                case UP:
-                    primary = -dy;
-                    secondary = Math.abs(dx);
-                    break;
-                default:
-                    primary = dy;
-                    secondary = Math.abs(dx);
-                    break;
-            }
-            if (primary <= 0.5f) {
+            float forward = forward(t, fromX, fromY, direction);
+            if (forward <= 0.5f) {
                 continue; // behind us
             }
-            if (secondary > primary * OFF_AXIS_LIMIT) {
-                continue; // off to the side rather than ahead
+            if (Math.abs(sideways(t, fromX, fromY, direction)) <= ALIGNED_TOLERANCE && forward < alignedForward) {
+                alignedForward = forward;
+                aligned = t;
             }
-            float score = primary + secondary * 2f;
-            if (score < bestScore) {
-                bestScore = score;
+            if (forward < nearestForward) {
+                nearestForward = forward;
+            }
+        }
+        if (aligned != null) {
+            return aligned;
+        }
+        // Nothing in line at all -- and nothing in line for this direction.
+        Target best = null;
+        float bestSideways = Float.MAX_VALUE;
+        for (int i = 0; i < targets.size(); i++) {
+            Target t = targets.get(i);
+            float forward = forward(t, fromX, fromY, direction);
+            if (forward <= 0.5f || forward > nearestForward + LAYER_SLACK) {
+                continue;
+            }
+            float sideways = Math.abs(sideways(t, fromX, fromY, direction));
+            if (sideways < bestSideways) {
+                bestSideways = sideways;
                 best = t;
             }
         }
         return best;
+    }
+
+    /** Distance to the target along the pressed direction; negative means it lies behind us. */
+    private static float forward(Target t, float fromX, float fromY, int direction) {
+        switch (direction) {
+            case LEFT:
+                return fromX - t.centreX();
+            case RIGHT:
+                return t.centreX() - fromX;
+            case UP:
+                return fromY - t.centreY();
+            default:
+                return t.centreY() - fromY;
+        }
+    }
+
+    /** Signed distance across the pressed direction, i.e. how far off the axis the target sits. */
+    private static float sideways(Target t, float fromX, float fromY, int direction) {
+        switch (direction) {
+            case LEFT:
+            case RIGHT:
+                return t.centreY() - fromY;
+            default:
+                return t.centreX() - fromX;
+        }
     }
 
     /**
