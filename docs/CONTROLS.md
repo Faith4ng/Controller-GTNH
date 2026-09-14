@@ -109,11 +109,15 @@ Valve 沿用了 Steam Deck 那一套命名（肩键 L1/R1、扳机 L2/R2、背�
 | 分类 | 项 | 默认 | 作用 |
 |---|---|---|---|
 | general | `enabled` | true | 总开关。关掉后完全不打开设备，mod 不产生任何开销 |
-| movement | `stickDeadzone` | 0.2 | 摇杆中心死区（径向） |
+| movement | `stickDeadzone` | 0.2 | 左摇杆数字移动动作的径向中心死区 |
 | movement | `stickActivation` | 0.55 | 走 / 潜行这类"数字动作"的触发阈值 |
 | movement | `sprintOnStickEdge` | **false** | 打开后：左摇杆**外圈**= 疾跑，内圈 = 走路，不用按 L3 |
 | movement | `sprintThreshold` | 0.90 | 上面那个"外圈"从多少幅度开始算 |
-| look | `lookSpeed` | 1.0 | 视角速度倍率（叠加在原版鼠标灵敏度之上，不是替换） |
+| look | `lookSpeed` | 1.0 | 触控板与右摇杆共用的全局视角倍率（叠加在原版鼠标灵敏度之上，不是替换） |
+| look | `stickLookSpeed` | 220.0 | 原版鼠标灵敏度 50%、`lookSpeed=1.0` 时，右摇杆满幅水平有效转速（度/秒） |
+| look | `stickLookDeadzone` | 0.15 | 右摇杆视角的独立径向死区；越过死区后把剩余行程重新缩放到 0–1 |
+| look | `stickLookCurve` | 1.5 | 右摇杆视角响应曲线指数；大于 1 可保留中心附近的精细控制 |
+| look | `verticalLookRatio` | 0.85 | 右摇杆俯仰/偏航速度比（不影响右触控板） |
 | look | `guiCursorSpeed` | 1.0 | 界面里光标的移动速度 |
 | look | `focusNavigation` | **true** | **焦点导航**：左摇杆或右摇杆直接让白框在按钮 / 格子之间跳。关掉就回到自由光标模式 |
 | look | `assistedCursor` | **true** | 只在自由光标模式下生效：光标被附近的目标微弱吸引 |
@@ -144,7 +148,7 @@ Valve 沿用了 Steam Deck 那一套命名（肩键 L1/R1、扳机 L2/R2、背�
 | 完全没反应 | 日志有没有 `Controller in use:` 那行。没有就是没找到设备 |
 | 某个键不对 | 打开 `debug.logDiagnostics`，看 `input: presses=[ ... ]` 里有没有出现对应的键名（形如 `A=3`）；`held=0x...` 是区间内按住的位图 |
 | 方向是反的 | 跑 `experiments/e4-nested-transport/AxisCheck`（见那里的说明），它会逐个轴报数值 |
-| 视角太灵 / 太钝 | 调 `look.lookSpeed`；界面里太快就调 `look.guiCursorSpeed` |
+| 视角太灵 / 太钝 | 只调右摇杆基础转速用 `look.stickLookSpeed`，触控板和摇杆一起缩放用 `look.lookSpeed`；界面里太快就调 `look.guiCursorSpeed` |
 | 想回到自由光标 | `look.focusNavigation` 设为 false |
 | 吸附太强 / 太弱 / 想关掉 | `look.snapRadius`（想关就把 `look.assistedCursor` 设为 false） |
 | 界面里光标还是太快 / 太慢 | `look.guiCursorSpeed`（1.0 = 摇杆满推 350 像素/秒） |
