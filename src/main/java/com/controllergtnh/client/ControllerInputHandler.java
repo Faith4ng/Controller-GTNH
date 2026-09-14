@@ -349,26 +349,50 @@ public final class ControllerInputHandler {
                 return "Y";
             case 0x10:
                 return "QAM";
+            case 0x20:
+                return "R3";
             case 0x40:
                 return "View";
+            case 0x80:
+                return "R4";
+            case 0x100:
+                return "R5";
             case 0x200:
                 return "R1";
             case 0x400:
                 return "DpadDown";
+            case 0x800:
+                return "DpadRight";
+            case 0x1000:
+                return "DpadLeft";
             case 0x2000:
                 return "DpadUp";
             case 0x4000:
                 return "Menu";
             case 0x8000:
                 return "L3";
+            case 0x10000:
+                return "Steam";
+            case 0x20000:
+                return "L4";
+            case 0x40000:
+                return "L5";
             case 0x80000:
                 return "L1";
+            case 0x100000:
+                return "StickRTouch";
             case 0x200000:
                 return "PadTouch";
             case 0x400000:
                 return "PadClick";
             case 0x800000:
                 return "R2click";
+            case 0x1000000:
+                return "StickLTouch";
+            case 0x2000000:
+                return "PadLTouch";
+            case 0x4000000:
+                return "PadLClick";
             case 0x8000000:
                 return "L2click";
             case 0x10000000:
