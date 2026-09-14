@@ -96,6 +96,11 @@ public final class GuiNavigator {
         movePointer(mc, current, s, cfg, dtSeconds);
     }
 
+    /** Where the OS pointer was last placed by us, to recognise a real mouse by its absence. */
+    private int lastPushedX = Integer.MIN_VALUE;
+
+    private int lastPushedY = Integer.MIN_VALUE;
+
     private void enter(Minecraft mc, GuiScreen current) {
         screen = current;
         cursor.centre(current.width, current.height);
@@ -164,6 +169,10 @@ public final class GuiNavigator {
         int windowY = GuiCursor.toWindowY(cursor.y(), gui.height, mc.displayHeight);
         try {
             Mouse.setCursorPosition(windowX, windowY);
+            // Remember where the OS pointer was put, so adoptRealPointer can tell our own cursor
+            // apart from a real mouse the player moved.
+            lastPushedX = windowX;
+            lastPushedY = windowY;
         } catch (RuntimeException ignored) {
             // Some platforms refuse to place a cursor. The pointer still works, it just is not
             // moved for the player, and that is not worth a log line every tick.
@@ -175,9 +184,23 @@ public final class GuiNavigator {
         if (!Mouse.isCreated() || Mouse.isGrabbed() || gui.width <= 0 || gui.height <= 0) {
             return;
         }
-        float guiX = GuiCursor.fromWindowX(Mouse.getX(), gui.width, mc.displayWidth);
-        float guiY = GuiCursor.fromWindowY(Mouse.getY(), gui.height, mc.displayHeight);
-        cursor.set(guiX, guiY, gui.width, gui.height);
+        int windowX = Mouse.getX();
+        int windowY = Mouse.getY();
+        // Only a pointer that is somewhere we did not put it counts as the player reaching for the
+        // mouse. Without this test the pointer snapped back to the middle of the screen every time
+        // the stick or the pad was released: this method runs exactly when there is no controller
+        // motion, and a pad-only player never moves the OS pointer, so it was still sitting wherever
+        // the game left it when the mouse was last grabbed -- the centre of the window.
+        if (windowX == lastPushedX && windowY == lastPushedY) {
+            return;
+        }
+        cursor.set(
+            GuiCursor.fromWindowX(windowX, gui.width, mc.displayWidth),
+            GuiCursor.fromWindowY(windowY, gui.height, mc.displayHeight),
+            gui.width,
+            gui.height);
+        lastPushedX = windowX;
+        lastPushedY = windowY;
     }
 
     private void handleClick(GuiScreen gui, ControllerState s) {
