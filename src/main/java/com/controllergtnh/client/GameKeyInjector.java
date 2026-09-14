@@ -89,19 +89,20 @@ public final class GameKeyInjector implements ButtonGate.Sink {
             gate.sample(STRAFE_RIGHT, false);
         }
 
-        boolean attack = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_L1)
-            || held(s, TritonProtocol.BTN_CLICK_LEFT_TRIG)
-            || s.triggerLeft > TRIGGER_PRESS);
-        boolean use = allowMovement && (held(s, TritonProtocol.BTN_Y) || held(s, TritonProtocol.BTN_R1)
-            || held(s, TritonProtocol.BTN_CLICK_RIGHT_TRIG)
-            || s.triggerRight > TRIGGER_PRESS);
+        // Layout requested after the first hands-on session (docs/CONTROLS.md):
+        // R2 / L1 -> attack, X / R1 -> use, L2 / B -> sneak, Y -> inventory, View -> escape
+        // Triggers are analogue and only act when pulled past the threshold, which keeps a resting
+        // finger from firing a tool.
+        boolean attack = allowMovement && (held(s, TritonProtocol.BTN_L1) || s.triggerRight > TRIGGER_PRESS);
+        boolean use = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1));
+        boolean sneak = allowMovement && (held(s, TritonProtocol.BTN_B) || s.triggerLeft > TRIGGER_PRESS);
 
         gate.sample(JUMP, allowMovement && held(s, TritonProtocol.BTN_A));
-        gate.sample(SNEAK, allowMovement && held(s, TritonProtocol.BTN_B));
+        gate.sample(SNEAK, sneak);
         gate.sample(ATTACK, attack);
         gate.sample(USE, use);
         // Inventory stays reachable with a GUI open -- closing it is the same key.
-        gate.sample(INVENTORY, held(s, TritonProtocol.BTN_VIEW));
+        gate.sample(INVENTORY, held(s, TritonProtocol.BTN_Y));
         gate.sample(SPRINT, allowMovement && held(s, TritonProtocol.BTN_STICK_LEFT_PRESS));
     }
 

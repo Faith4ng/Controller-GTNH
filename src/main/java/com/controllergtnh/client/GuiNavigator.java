@@ -204,7 +204,8 @@ public final class GuiNavigator {
     }
 
     private void handleEscape(GuiScreen gui, ControllerState s) {
-        boolean down = (s.buttons & TritonProtocol.BTN_B) != 0;
+        // Both B and View close a screen, because View is the pad's own escape key elsewhere.
+        boolean down = (s.buttons & (TritonProtocol.BTN_B | TritonProtocol.BTN_VIEW)) != 0;
         if (down && !escapeWasDown) {
             ControllerGtnhGuiBridge.key(gui, CHAR_ESCAPE, Keyboard.KEY_ESCAPE);
         }

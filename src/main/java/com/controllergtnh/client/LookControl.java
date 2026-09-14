@@ -24,6 +24,18 @@ public final class LookControl {
     /** Degrees per second at full right-stick deflection, used when the pad is not preferred. */
     public static final float STICK_DEGREES_PER_SECOND = 220f;
 
+    /** Pad positions live in 0..1 with the centre at 0.5. */
+    private static final float PAD_CENTRE = 0.5f;
+    /** Inside this radius of the centre, a sample is treated as "the pad has let go". */
+    private static final float PAD_RELEASE_RADIUS = 0.08f;
+    /**
+     * A jump this large that ends near the centre is the firmware letting go, not a hand: a real
+     * sweep moves a little at a time.
+     */
+    private static final float PAD_CENTRE_JUMP = 0.12f;
+    /** Deltas below this are finger noise or firmware jitter, not movement. */
+    private static final float PAD_NOISE = 0.004f;
+
     private boolean tracking;
     private float lastX;
     private float lastY;
@@ -68,11 +80,25 @@ public final class LookControl {
         }
         float dx = s.padRightX - lastX;
         float dy = s.padRightY - lastY;
+        boolean nowCentred = Math.abs(s.padRightX - PAD_CENTRE) < PAD_RELEASE_RADIUS
+            && Math.abs(s.padRightY - PAD_CENTRE) < PAD_RELEASE_RADIUS;
+        boolean jumped = Math.abs(dx) > PAD_CENTRE_JUMP || Math.abs(dy) > PAD_CENTRE_JUMP;
         lastX = s.padRightX;
         lastY = s.padRightY;
+        // The firmware returns the pad to the middle when the finger leaves, and that return can
+        // arrive while the touch bit still reads as pressed. Left alone it sweeps the camera back
+        // to wherever it started, which is the "it snaps back after I move" report. A real hand
+        // does not teleport from the edge to the exact centre, so treat that as a release.
+        if (nowCentred && jumped) {
+            tracking = false;
+            return;
+        }
         // A pad coordinate can jump by close to a full sweep when the finger crosses the
         // seam between the sensor's two halves; treat anything implausible as a new touch.
         if (Math.abs(dx) > 0.5f || Math.abs(dy) > 0.5f) {
+            return;
+        }
+        if (Math.abs(dx) < PAD_NOISE && Math.abs(dy) < PAD_NOISE) {
             return;
         }
         pending += dx * DEGREES_PER_SWEEP;

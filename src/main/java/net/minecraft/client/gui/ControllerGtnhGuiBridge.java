@@ -1,5 +1,7 @@
 package net.minecraft.client.gui;
 
+import net.minecraft.client.Minecraft;
+
 /**
  * Drives a {@link GuiScreen}'s input handling from the controller.
  *
@@ -38,6 +40,21 @@ public final class ControllerGtnhGuiBridge {
      * handling runs -- escape closing a screen that asks to confirm, for example, rather than us
      * closing it behind its back.
      */
+    /**
+     * Closes the open screen the way the game's own inventory key does.
+     *
+     * <p>
+     * GuiContainer closes itself on the inventory key, but only inside {@code keyTyped}, which needs
+     * a real keyboard event. An injected key binding never produces one, so pressing the pad's
+     * inventory button while a screen was open did nothing: the screen could be opened with that
+     * button but not closed again.
+     */
+    public static void close(Minecraft mc) {
+        if (mc.currentScreen != null && mc.thePlayer != null) {
+            mc.thePlayer.closeScreen();
+        }
+    }
+
     public static void key(GuiScreen screen, char typedChar, int keyCode) {
         screen.keyTyped(typedChar, keyCode);
     }

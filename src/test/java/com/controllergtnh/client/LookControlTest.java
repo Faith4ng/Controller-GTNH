@@ -58,6 +58,33 @@ public class LookControlTest {
     }
 
     @Test
+    public void theFirmwareReturningToCentreDoesNotSweepTheCameraBack() {
+        LookControl c = new LookControl();
+        c.update(pad(0.9f, 0.55f, true), true, 0.05f);
+        c.update(pad(0.72f, 0.55f, true), true, 0.05f);
+        float afterSweep = c.pending;
+        assertEquals(
+            "the sweep should have moved the camera",
+            -0.18f * LookControl.DEGREES_PER_SWEEP,
+            afterSweep,
+            0.01f);
+        // Finger lifts: the pad reports dead centre while the touch bit is still set. Acting on that
+        // sweep would drag the camera back to where the gesture started.
+        c.update(pad(0.5f, 0.5f, true), true, 0.05f);
+        assertEquals("returning to centre must not move the camera", afterSweep, c.pending, 0.001f);
+    }
+
+    @Test
+    public void fingerNoiseIsIgnored() {
+        LookControl c = new LookControl();
+        c.update(pad(0.7f, 0.5f, true), true, 0.05f);
+        c.update(pad(0.71f, 0.5f, true), true, 0.05f);
+        float afterRealMove = c.pending;
+        c.update(pad(0.7115f, 0.5f, true), true, 0.05f); // below the noise floor
+        assertEquals(afterRealMove, c.pending, 0.0001f);
+    }
+
+    @Test
     public void firstFrameOfAGestureMovesNothing() {
         LookControl c = new LookControl();
         c.update(pad(0.9f, 0.9f, true), true, 0.05f);

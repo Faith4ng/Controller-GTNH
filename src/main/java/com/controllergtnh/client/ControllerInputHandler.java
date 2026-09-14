@@ -1,6 +1,7 @@
 package com.controllergtnh.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiIngameMenu;
 
 import com.controllergtnh.api.ControllerState;
@@ -12,6 +13,7 @@ import com.controllergtnh.triton.TritonProtocol;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.Phase;
+import cpw.mods.fml.common.gameevent.TickEvent.RenderTickEvent;
 
 /**
  * The only place the controller meets Minecraft.
@@ -55,6 +57,21 @@ public final class ControllerInputHandler {
      */
     private int buttonsSinceLastLog;
 
+    /**
+     * Rising edges per button bit since the last diagnostic line, plus the previous sample's bits
+     * to detect them. A count answers "did my press arrive, and how many times", which a bitmask OR
+     * could not: three presses and one held press look identical to it.
+     */
+    private final int[] buttonPresses = new int[32];
+
+    private int previousButtons;
+
+    /** Timestamp of the previous rendered frame, so stick look does not depend on frame rate. */
+    private long lastRenderMs;
+
+    /** Previous state of the inventory button, to catch the edge that closes a screen. */
+    private boolean inventoryWasDown;
+
     public ControllerInputHandler(ControllerSettings settings, BackendProvider provider) {
         this.settings = settings;
         this.provider = provider;
@@ -95,6 +112,13 @@ public final class ControllerInputHandler {
         backend.poll();
         ControllerState s = backend.state();
         buttonsSinceLastLog |= s.buttons;
+        int rising = s.buttons & ~previousButtons;
+        for (int bit = 0; bit < 32; bit++) {
+            if ((rising & (1 << bit)) != 0) {
+                buttonPresses[bit]++;
+            }
+        }
+        previousButtons = s.buttons;
 
         keys.sample(s, settings, !guiOpen);
         keys.commit();
@@ -109,14 +133,45 @@ public final class ControllerInputHandler {
             guiNav.update(mc, s, settings, 0.05f);
         } else {
             guiNav.reset();
-            if (inWorld) {
-                applyLook(mc, s);
-            } else {
+            if (!inWorld) {
                 look.reset();
             }
+            // In the world the camera is driven from onRenderTick instead, because twenty ticks a
+            // second is a visibly steppy camera while the mouse runs at frame rate.
         }
         applyMenuToggle(mc, s, guiOpen);
+        applyInventoryToggle(mc, s, guiOpen);
         maybeLogDiagnostics(s);
+    }
+
+    /**
+     * Drives the camera once per rendered frame.
+     *
+     * <p>
+     * The controller reports at roughly 250 Hz and the mouse path in {@code EntityRenderer} also runs
+     * per frame, so reading the pad only on the twenty-tick loop threw most of those samples away and
+     * left the camera moving in visible steps. Polling here as well as on the tick keeps the newest
+     * report in hand for every frame, and the stick path scales by real frame time so its speed does
+     * not depend on frame rate.
+     */
+    @SubscribeEvent
+    public void onRenderTick(RenderTickEvent event) {
+        if (event.phase != Phase.END || !settings.enabled || backend == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null || mc.currentScreen != null || !mc.inGameHasFocus) {
+            lastRenderMs = 0L;
+            return;
+        }
+        backend.poll();
+        long now = Minecraft.getSystemTime();
+        float seconds = lastRenderMs == 0L ? 0.016f : (now - lastRenderMs) / 1000f;
+        lastRenderMs = now;
+        if (seconds <= 0f || seconds > 0.1f) {
+            seconds = 0.016f; // after a stall, do not lurch
+        }
+        applyLook(mc, backend.state(), seconds);
     }
 
     /**
@@ -195,12 +250,56 @@ public final class ControllerInputHandler {
         return true;
     }
 
+    /** Names for the diagnostic line, so press counts read without a bitmask table to hand. */
+    private static String buttonName(int bit) {
+        switch (1 << bit) {
+            case 0x1:
+                return "A";
+            case 0x2:
+                return "B";
+            case 0x4:
+                return "X";
+            case 0x8:
+                return "Y";
+            case 0x10:
+                return "QAM";
+            case 0x40:
+                return "View";
+            case 0x200:
+                return "R1";
+            case 0x400:
+                return "DpadDown";
+            case 0x2000:
+                return "DpadUp";
+            case 0x4000:
+                return "Menu";
+            case 0x8000:
+                return "L3";
+            case 0x80000:
+                return "L1";
+            case 0x200000:
+                return "PadTouch";
+            case 0x400000:
+                return "PadClick";
+            case 0x800000:
+                return "R2click";
+            case 0x8000000:
+                return "L2click";
+            case 0x10000000:
+                return "GripR";
+            case 0x20000000:
+                return "GripL";
+            default:
+                return "bit" + bit;
+        }
+    }
+
     private static String round(float v) {
         return String.format(java.util.Locale.ROOT, "%.3f", v);
     }
 
-    private void applyLook(Minecraft mc, ControllerState s) {
-        look.update(s, settings.preferTrackpadLook, 0.05f);
+    private void applyLook(Minecraft mc, ControllerState s, float seconds) {
+        look.update(s, settings.preferTrackpadLook, seconds);
         float yaw = look.consumeYaw();
         float pitch = look.consumePitch();
         if (yaw == 0f && pitch == 0f) {
@@ -208,9 +307,11 @@ public final class ControllerInputHandler {
         }
         float scale = LookControl.sensitivityScale(mc.gameSettings.mouseSensitivity) * (float) settings.lookSpeed;
         float invert = settings.invertLookY ? -1f : 1f;
-        // Entity.setAngles(yaw, pitch) takes deltas in degrees, same call EntityRenderer uses
-        // for the mouse, so no patch is needed to move the camera.
-        mc.thePlayer.setAngles(yaw * scale, -pitch * scale * invert);
+        // Entity.setAngles(yaw, pitch) takes deltas in degrees, the same call EntityRenderer makes
+        // for the mouse, so no patch is needed to move the camera. Its pitch argument is signed the
+        // same way the mouse's is: positive looks up, because setAngles *subtracts* it from
+        // rotationPitch. Passing -pitch here made the camera move opposite to the stick.
+        mc.thePlayer.setAngles(yaw * scale, pitch * scale * invert);
     }
 
     private void applyHaptics(Minecraft mc) {
@@ -234,7 +335,7 @@ public final class ControllerInputHandler {
      * D-pad cursor and list scrolling need synthesised key events and are not here yet.
      */
     private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
-        boolean menu = (s.buttons & TritonProtocol.BTN_MENU) != 0;
+        boolean menu = (s.buttons & (TritonProtocol.BTN_MENU | TritonProtocol.BTN_VIEW)) != 0;
         if (menu == menuWasDown) {
             return;
         }
@@ -249,6 +350,22 @@ public final class ControllerInputHandler {
         }
     }
 
+    /**
+     * Lets the inventory button close a screen as well as open one.
+     *
+     * <p>
+     * In the world the injected key binding is enough: Minecraft polls {@code isPressed()} itself.
+     * With a screen open it is not, because GuiContainer only closes on a real {@code keyTyped}
+     * event, so the close has to be requested explicitly.
+     */
+    private void applyInventoryToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
+        boolean down = (s.buttons & TritonProtocol.BTN_Y) != 0;
+        if (down && !inventoryWasDown && guiOpen) {
+            ControllerGtnhGuiBridge.close(mc);
+        }
+        inventoryWasDown = down;
+    }
+
     private void maybeLogDiagnostics(ControllerState s) {
         if (!settings.logDiagnostics) {
             return;
@@ -257,10 +374,20 @@ public final class ControllerInputHandler {
             return;
         }
         diagnosticCountdown = DIAGNOSTIC_TICKS;
+        StringBuilder presses = new StringBuilder();
+        for (int bit = 0; bit < 32; bit++) {
+            if (buttonPresses[bit] > 0) {
+                presses.append(' ')
+                    .append(buttonName(bit))
+                    .append('=')
+                    .append(buttonPresses[bit]);
+                buttonPresses[bit] = 0;
+            }
+        }
         com.controllergtnh.proxy.CommonProxy.log.info(
-            "input: buttons seen=0x" + Integer.toHexString(buttonsSinceLastLog)
-                + " now=0x"
-                + Integer.toHexString(s.buttons)
+            "input: presses=[" + presses
+                + " ] held=0x"
+                + Integer.toHexString(buttonsSinceLastLog)
                 + " stickL=("
                 + round(s.stickLeftX)
                 + ","
@@ -280,6 +407,8 @@ public final class ControllerInputHandler {
                 + round(s.padRightX)
                 + ","
                 + round(s.padRightY)
+                + ","
+                + round(s.padRightPressure)
                 + ")");
         buttonsSinceLastLog = 0;
         if (backend instanceof TritonBackend) {
