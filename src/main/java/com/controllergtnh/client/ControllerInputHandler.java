@@ -3,6 +3,7 @@ package com.controllergtnh.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiIngameMenu;
+import net.minecraftforge.client.event.GuiScreenEvent;
 
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.api.DeviceBackend;
@@ -191,6 +192,23 @@ public final class ControllerInputHandler {
         } else {
             applyLook(mc, backend.state(), seconds);
         }
+    }
+
+    /**
+     * Draws the ring cursor over whatever screen is open.
+     *
+     * <p>
+     * A post-draw event rather than a frame event, because anything drawn from the frame would end
+     * up underneath the screen the game is about to paint. There is no way to hide the OS pointer
+     * from here -- Minecraft does not grab the mouse in a GUI and 1.7.10 has no cursor API -- so the
+     * ring is drawn around it and sized to read as a sight rather than as a second cursor.
+     */
+    @SubscribeEvent
+    public void onDrawScreen(GuiScreenEvent.DrawScreenEvent.Post event) {
+        if (!settings.enabled || !settings.assistedCursor || event.gui == null) {
+            return;
+        }
+        guiNav.drawCursor();
     }
 
     /**

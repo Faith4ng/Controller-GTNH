@@ -1,5 +1,7 @@
 package net.minecraft.client.gui;
 
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
 
 /**
@@ -49,6 +51,19 @@ public final class ControllerGtnhGuiBridge {
      * inventory button while a screen was open did nothing: the screen could be opened with that
      * button but not closed again.
      */
+    /**
+     * The buttons a screen is showing.
+     *
+     * <p>
+     * {@code buttonList} is protected, and a protected member is reachable from its own package --
+     * which is the entire reason this class sits in a vanilla package. Returned as-is rather than
+     * copied: the list is read once per frame and copying it would be a per-frame allocation.
+     */
+    @SuppressWarnings("unchecked")
+    public static List<GuiButton> buttons(GuiScreen screen) {
+        return screen.buttonList;
+    }
+
     public static void close(Minecraft mc) {
         if (mc.currentScreen != null && mc.thePlayer != null) {
             mc.thePlayer.closeScreen();

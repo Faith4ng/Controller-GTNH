@@ -15,6 +15,51 @@ import org.junit.Test;
 public class GuiCursorTest {
 
     @Test
+    public void aNearbyTargetPullsTheCursorTowardsIt() {
+        GuiCursor c = new GuiCursor();
+        c.centre(200, 100);
+        int before = c.x();
+        // Close enough that one frame of pull moves it a whole pixel: at the edge of the ring the
+        // pull is deliberately near zero, so a distant target would round away to no movement at
+        // all and this would pass for the wrong reason.
+        assertTrue("target should be in range", c.pullTowards(105f, 50f, 26f, 90f, 0.05f, 200, 100));
+        assertTrue("a target to the right pulls the cursor right", c.x() > before);
+    }
+
+    @Test
+    public void aDistantTargetIsIgnored() {
+        GuiCursor c = new GuiCursor();
+        c.centre(200, 100);
+        int before = c.x();
+        assertFalse(c.pullTowards(500f, 50f, 26f, 90f, 0.05f, 200, 100));
+        assertEquals("the cursor must not move on its own", before, c.x());
+    }
+
+    /**
+     * The pull has to be an assist rather than a takeover: at point blank range, with absurd strength
+     * and a whole second of time, the cursor lands exactly on the target instead of sailing past it
+     * and oscillating around it.
+     */
+    @Test
+    public void thePullNeverOvershootsTheTarget() {
+        GuiCursor c = new GuiCursor();
+        c.centre(200, 100);
+        c.pullTowards(101.5f, 49.5f, 26f, 100000f, 1f, 200, 100);
+        assertEquals(102, c.x());
+        assertEquals(50, c.y());
+    }
+
+    @Test
+    public void thePullStopsAtTheCentreInsteadOfJittering() {
+        GuiCursor c = new GuiCursor();
+        c.centre(200, 100);
+        c.set(100f, 50f, 200, 100);
+        assertFalse(
+            "already on the target, so there is nothing to pull",
+            c.pullTowards(100f, 50f, 26f, 90f, 0.05f, 200, 100));
+    }
+
+    @Test
     public void centringLandsInTheMiddle() {
         GuiCursor c = new GuiCursor();
         c.centre(320, 240);

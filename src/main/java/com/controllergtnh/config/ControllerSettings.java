@@ -38,6 +38,15 @@ public final class ControllerSettings {
     public double lookSpeed = 1.0;
     /** Pointer speed in GUIs, on top of the built-in gain. */
     public double guiCursorSpeed = 1.0;
+    /**
+     * Assisted cursor: a ring drawn around the pointer that drifts towards the button or slot it is
+     * near. Off is the plain behaviour -- the system arrow, moved and clicked, with nothing added.
+     * On by default, unlike the outer-ring sprint, because it is what makes a pad usable in a GUI
+     * at all rather than a change to how something else already feels.
+     */
+    public boolean assistedCursor = true;
+    /** How far, in GUI pixels, a button or slot starts pulling the pointer towards its centre. */
+    public double snapRadius = 26.0;
     public boolean invertLookY = false;
     /** Use the right trackpad for look even when the IMU is streaming. */
     public boolean preferTrackpadLook = true;
@@ -128,6 +137,18 @@ public final class ControllerSettings {
                     1.0,
                     "Multiplier on top of the vanilla mouse sensitivity, not a replacement for it.")
                 .getDouble(1.0);
+            assistedCursor = cfg.get(
+                CAT_LOOK,
+                "assistedCursor",
+                true,
+                "Draw a ring around the pointer in menus and inventories, and let it drift towards the button or slot it is near. Off returns to the plain arrow with no snapping.")
+                .getBoolean(true);
+            snapRadius = cfg.get(
+                CAT_LOOK,
+                "snapRadius",
+                26.0,
+                "How close the pointer must be, in GUI pixels, before a button or slot pulls it. The pull is weak on purpose: the stick always wins.")
+                .getDouble(26.0);
             invertLookY = cfg.get(CAT_LOOK, "invertY", false, "Invert vertical look.")
                 .getBoolean(false);
             guiCursorSpeed = cfg
@@ -176,6 +197,7 @@ public final class ControllerSettings {
         sprintThreshold = bounded(sprintThreshold, 0.1, 1.0);
         lookSpeed = bounded(lookSpeed, 0.05, 8.0);
         guiCursorSpeed = bounded(guiCursorSpeed, 0.1, 5.0);
+        snapRadius = bounded(snapRadius, 0.0, 80.0);
         hurtHapticStrength = bounded(hurtHapticStrength, 0.0, 1.0);
         if (hurtHapticMillis < 0) {
             hurtHapticMillis = 0;

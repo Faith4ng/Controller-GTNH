@@ -1,12 +1,20 @@
 package com.controllergtnh.client;
 
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ControllerGtnhGuiBridge;
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.inventory.ControllerGtnhContainerBridge;
 import net.minecraft.client.gui.inventory.ControllerGtnhCreativeScroll;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.inventory.Slot;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.GL11;
 
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.config.ControllerSettings;
@@ -94,7 +102,131 @@ public final class GuiNavigator {
             enter(mc, current);
         }
         movePointer(mc, current, s, cfg, dtSeconds);
+        // After the input, never before: the pull is an assist on top of the player's own motion,
+        // and applying it first would make the cursor fight the hand.
+        snapped = pullTowardsNearest(current, cfg, dtSeconds);
     }
+
+    /**
+     * Finds the closest thing worth aiming at and lets it pull the cursor.
+     *
+     * <p>
+     * Two kinds of target, because they are the two things a pad player has to hit: the buttons a
+     * screen puts up, and the slots of a container. Everything else in this game is one or the
+     * other, or is a text field where snapping would only be in the way.
+     */
+    private boolean pullTowardsNearest(GuiScreen gui, ControllerSettings cfg, float dtSeconds) {
+        if (!cfg.assistedCursor) {
+            return false;
+        }
+        float radius = (float) cfg.snapRadius;
+        if (radius <= 0f) {
+            return false;
+        }
+        float bestX = 0f;
+        float bestY = 0f;
+        float bestDist = radius;
+        boolean found = false;
+
+        List<GuiButton> buttons = ControllerGtnhGuiBridge.buttons(gui);
+        if (buttons != null) {
+            for (int i = 0; i < buttons.size(); i++) {
+                GuiButton button = buttons.get(i);
+                if (button == null || !button.visible) {
+                    continue;
+                }
+                float tx = button.xPosition + button.width / 2f;
+                float ty = button.yPosition + button.height / 2f;
+                float dist = distanceTo(tx, ty);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestX = tx;
+                    bestY = ty;
+                    found = true;
+                }
+            }
+        }
+
+        if (gui instanceof GuiContainer) {
+            GuiContainer container = (GuiContainer) gui;
+            int left = ControllerGtnhContainerBridge.left(container);
+            int top = ControllerGtnhContainerBridge.top(container);
+            List<?> slots = container.inventorySlots.inventorySlots;
+            for (int i = 0; i < slots.size(); i++) {
+                Object entry = slots.get(i);
+                if (!(entry instanceof Slot)) {
+                    continue;
+                }
+                Slot slot = (Slot) entry;
+                // A slot is sixteen pixels square, so its centre is eight in from both edges.
+                float tx = left + slot.xDisplayPosition + 8f;
+                float ty = top + slot.yDisplayPosition + 8f;
+                float dist = distanceTo(tx, ty);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestX = tx;
+                    bestY = ty;
+                    found = true;
+                }
+            }
+        }
+
+        return found && cursor.pullTowards(bestX, bestY, radius, SNAP_STRENGTH, dtSeconds, gui.width, gui.height);
+    }
+
+    private float distanceTo(float tx, float ty) {
+        float dx = tx - cursor.x();
+        float dy = ty - cursor.y();
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
+
+    /**
+     * Draws the ring that stands in for an arrow cursor.
+     *
+     * <p>
+     * Called from the post-draw event, so it lands on top of the screen rather than under it. GL
+     * state is saved and restored around it: a ring that leaves the texture unit disabled would
+     * corrupt every screen drawn after it, which is a far worse bug than a missing cursor.
+     */
+    public void drawCursor() {
+        if (!cursor.isPlaced()) {
+            return;
+        }
+        float cx = cursor.x();
+        float cy = cursor.y();
+        float radius = snapped ? RING_SNAPPED : RING_FREE;
+        // GlStateManager does not exist before 1.8, so this is raw GL -- and raw GL means every
+        // piece of state has to be put back by hand. GL_ALL_ATTRIB_BITS is the blunt version of
+        // that, and it is the right one here: a ring that leaves texture mapping off would corrupt
+        // every screen drawn after it.
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glLineWidth(2f);
+        Tessellator tessellator = Tessellator.instance;
+        tessellator.startDrawing(GL11.GL_LINE_LOOP);
+        tessellator.setColorRGBA_F(1f, 1f, 1f, snapped ? 1f : 0.75f);
+        for (int i = 0; i < 28; i++) {
+            double angle = i * Math.PI * 2.0 / 28.0;
+            tessellator.addVertex(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius, 0.0);
+        }
+        tessellator.draw();
+        GL11.glPopAttrib();
+    }
+
+    /**
+     * Strength of that pull at the very centre of the ring, in GUI pixels per second. The stick
+     * moves the cursor at seven hundred, so this is an assist rather than a takeover: a player
+     * pushing anywhere can always outrun it.
+     */
+    private static final float SNAP_STRENGTH = 90f;
+    /** Half the size of the ring drawn around the cursor, and of the wider one while snapped. */
+    private static final float RING_FREE = 7.5f;
+
+    private static final float RING_SNAPPED = 9.5f;
+
+    private boolean snapped;
 
     /** Where the OS pointer was last placed by us, to recognise a real mouse by its absence. */
     private int lastPushedX = Integer.MIN_VALUE;

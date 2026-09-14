@@ -41,6 +41,32 @@ public final class GuiCursor {
         placed = true;
     }
 
+    /**
+     * Nudge the cursor towards a point, the way a magnet pulls a compass needle.
+     *
+     * <p>
+     * The pull grows as the cursor gets closer and is capped so it can never exceed the remaining
+     * distance, which makes the centre of the ring a fixed point rather than somewhere to
+     * overshoot. Strength is deliberately a small fraction of what the stick can produce, so this
+     * assists the player instead of steering for them.
+     *
+     * @return true if a target was close enough to pull towards
+     */
+    public boolean pullTowards(float targetX, float targetY, float radius, float strength, float dtSeconds, int width,
+        int height) {
+        float dx = targetX - x;
+        float dy = targetY - y;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy);
+        if (dist >= radius || dist < 0.01f) {
+            return false;
+        }
+        float pull = Math.min(strength * dtSeconds * (1f - dist / radius), dist);
+        x = clamp(x + dx / dist * pull, 0f, width - 1f);
+        y = clamp(y + dy / dist * pull, 0f, height - 1f);
+        placed = true;
+        return true;
+    }
+
     public int x() {
         return Math.round(x);
     }
