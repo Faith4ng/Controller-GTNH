@@ -1,6 +1,8 @@
 package com.controllergtnh.client;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.controllergtnh.api.DeviceBackend;
 import com.controllergtnh.api.HidLink;
@@ -48,7 +50,15 @@ public final class TransportBackendProvider implements BackendProvider {
             CommonProxy.log.warn("Controller enumeration failed: " + e);
             return null;
         }
+        // hidapi reports one entry per HID collection, and a device can have several of them
+        // behind a single hidraw node. Opening the same node twice in one process corrupts hidapi's
+        // heap -- measured on Linux as "free(): invalid size" and a core dump -- so candidates are
+        // de-duplicated by path before anything is opened.
+        Set<String> opened = new HashSet<String>();
         for (HidLink.Target target : candidates) {
+            if (!opened.add(target.path)) {
+                continue;
+            }
             TritonBackend backend = new TritonBackend(link, target, TritonBackend.SYSTEM_CLOCK);
             if (backend.open()) {
                 CommonProxy.log.info("Controller in use: " + target);
