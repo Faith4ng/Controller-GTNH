@@ -17,19 +17,24 @@ public final class GuiFocus {
     public static final int UP = 2;
     public static final int DOWN = 3;
 
-    /**
-     * How far off-axis a target may sit and still count as "the next one over". Without this a press
-     * to the right happily jumps three rows up, because that diagonal target was slightly closer
-     * than the one directly beside it.
-     */
     /** Targets within this much of the same line are treated as directly ahead. */
     private static final float ALIGNED_TOLERANCE = 10f;
 
+    /** Maximum row offset considered by horizontal fallback navigation. */
+    private static final float HORIZONTAL_NEAR_ROW_TOLERANCE = 18f;
+
     /**
-     * How much further than the closest one a target may lie and still count as being in the same row
-     * or column. Rows of buttons are not always evenly spaced or perfectly level.
+     * How much further than the closest horizontal candidate a target may lie and still count as
+     * being in the same fallback layer. Rows of buttons are not always evenly spaced or level.
      */
     private static final float LAYER_SLACK = 12f;
+
+    /**
+     * Vertical layers may differ by a standard slot pitch plus the four-pixel section gap. This lets
+     * an aligned target in an adjacent container section beat a nearer sparse target far off-axis,
+     * without letting navigation skip the next ordinary menu row.
+     */
+    private static final float VERTICAL_LAYER_SLACK = 22f;
 
     /**
      * How far above or below a target must be before it counts as being in another row. Anything
@@ -73,9 +78,10 @@ public final class GuiFocus {
      * The target a press in one of the four directions should move to.
      *
      * <p>
-     * Candidates must lie in the pressed direction at all, and not so far off the axis that the jump
-     * would feel random. Among what is left, the nearest one wins, with sideways distance counted
-     * double -- the same tie-break a person would use when two things look equally close.
+     * Vertical movement first finds the nearest eligible row, then considers that row and nearby
+     * layers using a forward-weighted score. Horizontal movement first prefers an aligned target,
+     * otherwise choosing among targets no more than one slot row off-axis in the nearest horizontal
+     * layer.
      *
      * @return the target to move to, or null when nothing lies that way
      */
@@ -90,20 +96,32 @@ public final class GuiFocus {
             // Rows have to be genuinely apart, though. Without the gap below, a button barely above us
             // and far to the side counts as "the row above", and pressing up teleports across the
             // screen instead of moving to the button overhead.
-            Target best = null;
-            float bestForward = Float.MAX_VALUE;
-            float bestSideways = Float.MAX_VALUE;
+            float nearestForward = Float.MAX_VALUE;
             for (int i = 0; i < targets.size(); i++) {
                 Target t = targets.get(i);
                 float forward = forward(t, fromX, fromY, direction);
-                if (forward < MIN_ROW_GAP) {
-                    continue; // level with us: that is a sideways step, not a change of row
+                if (forward >= MIN_ROW_GAP && forward < nearestForward) {
+                    nearestForward = forward;
+                }
+            }
+            if (nearestForward == Float.MAX_VALUE) {
+                return null;
+            }
+
+            Target best = null;
+            float bestForward = Float.MAX_VALUE;
+            float bestScore = Float.MAX_VALUE;
+            for (int i = 0; i < targets.size(); i++) {
+                Target t = targets.get(i);
+                float forward = forward(t, fromX, fromY, direction);
+                if (forward < MIN_ROW_GAP || forward > nearestForward + VERTICAL_LAYER_SLACK) {
+                    continue;
                 }
                 float sideways = Math.abs(sideways(t, fromX, fromY, direction));
-                if (forward < bestForward - LAYER_SLACK
-                    || (Math.abs(forward - bestForward) <= LAYER_SLACK && sideways < bestSideways)) {
-                    bestForward = Math.min(forward, bestForward);
-                    bestSideways = sideways;
+                float score = forward * 2f + sideways;
+                if (score < bestScore || (score == bestScore && forward < bestForward)) {
+                    bestForward = forward;
+                    bestScore = score;
                     best = t;
                 }
             }
@@ -113,7 +131,6 @@ public final class GuiFocus {
         // Stepping sideways through a row of slots should stay in that row.
         Target aligned = null;
         float alignedForward = Float.MAX_VALUE;
-        float nearestForward = Float.MAX_VALUE;
         for (int i = 0; i < targets.size(); i++) {
             Target t = targets.get(i);
             float forward = forward(t, fromX, fromY, direction);
@@ -124,24 +141,38 @@ public final class GuiFocus {
                 alignedForward = forward;
                 aligned = t;
             }
-            if (forward < nearestForward) {
-                nearestForward = forward;
-            }
         }
         if (aligned != null) {
             return aligned;
         }
-        // Nothing in line at all -- and nothing in line for this direction.
+
+        // A diagonal fallback is useful between slightly staggered slot rows, but must not jump to
+        // an unrelated row merely because it is the only thing left in the pressed direction.
+        float nearestForward = Float.MAX_VALUE;
+        for (int i = 0; i < targets.size(); i++) {
+            Target t = targets.get(i);
+            float forward = forward(t, fromX, fromY, direction);
+            float sideways = Math.abs(sideways(t, fromX, fromY, direction));
+            if (forward > 0.5f && sideways <= HORIZONTAL_NEAR_ROW_TOLERANCE && forward < nearestForward) {
+                nearestForward = forward;
+            }
+        }
+        if (nearestForward == Float.MAX_VALUE) {
+            return null;
+        }
+
         Target best = null;
+        float bestForward = Float.MAX_VALUE;
         float bestSideways = Float.MAX_VALUE;
         for (int i = 0; i < targets.size(); i++) {
             Target t = targets.get(i);
             float forward = forward(t, fromX, fromY, direction);
-            if (forward <= 0.5f || forward > nearestForward + LAYER_SLACK) {
+            float sideways = Math.abs(sideways(t, fromX, fromY, direction));
+            if (forward <= 0.5f || sideways > HORIZONTAL_NEAR_ROW_TOLERANCE || forward > nearestForward + LAYER_SLACK) {
                 continue;
             }
-            float sideways = Math.abs(sideways(t, fromX, fromY, direction));
-            if (sideways < bestSideways) {
+            if (sideways < bestSideways || (sideways == bestSideways && forward < bestForward)) {
+                bestForward = forward;
                 bestSideways = sideways;
                 best = t;
             }

@@ -28,6 +28,38 @@ public class GuiFocusTest {
         return list;
     }
 
+    /** Targets in the order and at the coordinates used by vanilla ContainerPlayer. */
+    private static final class PlayerTargets {
+
+        final List<Target> all = new ArrayList<Target>();
+        final Target output = new Target(144f, 36f, 16f, 16f, "crafting output");
+        final Target craftingTopLeft = new Target(88f, 26f, 16f, 16f, "crafting top-left");
+        final Target craftingTopRight = new Target(106f, 26f, 16f, 16f, "crafting top-right");
+        final Target craftingBottomLeft = new Target(88f, 44f, 16f, 16f, "crafting bottom-left");
+        final Target craftingBottomRight = new Target(106f, 44f, 16f, 16f, "crafting bottom-right");
+        final Target helmet = new Target(8f, 8f, 16f, 16f, "helmet");
+        final Target chestplate = new Target(8f, 26f, 16f, 16f, "chestplate");
+        final Target leggings = new Target(8f, 44f, 16f, 16f, "leggings");
+        final Target boots = new Target(8f, 62f, 16f, 16f, "boots");
+        final Target[] mainTopRow = new Target[9];
+
+        PlayerTargets() {
+            all.add(output);
+            all.add(craftingTopLeft);
+            all.add(craftingTopRight);
+            all.add(craftingBottomLeft);
+            all.add(craftingBottomRight);
+            all.add(helmet);
+            all.add(chestplate);
+            all.add(leggings);
+            all.add(boots);
+            for (int column = 0; column < mainTopRow.length; column++) {
+                mainTopRow[column] = new Target(8f + 18f * column, 84f, 16f, 16f, "main column " + (column + 1));
+                all.add(mainTopRow[column]);
+            }
+        }
+    }
+
     @Test
     public void aNudgeRightPicksTheNextThingOver() {
         List<Target> row = rowOfThree();
@@ -47,6 +79,98 @@ public class GuiFocusTest {
         targets.add(beside);
         // "beside" is nearly level with us and therefore closer in raw distance, but it is not above.
         assertSame("up must mean up", above, GuiFocus.next(targets, here.centreX(), here.centreY(), GuiFocus.UP));
+    }
+
+    @Test
+    public void pressingUpFromMainInventoryFourthColumnReachesArmor() {
+        PlayerTargets targets = new PlayerTargets();
+        Target here = targets.mainTopRow[3];
+        assertSame(
+            "main column 4 must prefer armor over the crafting grid",
+            targets.boots,
+            GuiFocus.next(targets.all, here.centreX(), here.centreY(), GuiFocus.UP));
+    }
+
+    @Test
+    public void pressingUpFromMainInventoryFifthColumnReachesCrafting() {
+        PlayerTargets targets = new PlayerTargets();
+        Target here = targets.mainTopRow[4];
+        assertSame(
+            "main column 5 must reach the bottom-left crafting input",
+            targets.craftingBottomLeft,
+            GuiFocus.next(targets.all, here.centreX(), here.centreY(), GuiFocus.UP));
+    }
+
+    @Test
+    public void craftingOutputIsReachableFromRightCraftingInput() {
+        List<Target> targets = new ArrayList<Target>();
+        Target rightCraftingInput = new Target(106f, 44f, 16f, 16f, "right crafting input");
+        Target output = new Target(144f, 36f, 16f, 16f, "crafting output");
+        targets.add(rightCraftingInput);
+        targets.add(output);
+        assertSame(
+            "the crafting output has a natural horizontal path from the input grid",
+            output,
+            GuiFocus.next(targets, rightCraftingInput.centreX(), rightCraftingInput.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void everyArmorSlotMovesRightIntoTheMatchingCraftingRow() {
+        PlayerTargets targets = new PlayerTargets();
+        assertSame(
+            "helmet right must reach the top-left crafting input",
+            targets.craftingTopLeft,
+            GuiFocus.next(targets.all, targets.helmet.centreX(), targets.helmet.centreY(), GuiFocus.RIGHT));
+        assertSame(
+            "chestplate right must reach the top-left crafting input",
+            targets.craftingTopLeft,
+            GuiFocus.next(targets.all, targets.chestplate.centreX(), targets.chestplate.centreY(), GuiFocus.RIGHT));
+        assertSame(
+            "leggings right must reach the bottom-left crafting input",
+            targets.craftingBottomLeft,
+            GuiFocus.next(targets.all, targets.leggings.centreX(), targets.leggings.centreY(), GuiFocus.RIGHT));
+        assertSame(
+            "boots right must reach the bottom-left crafting input",
+            targets.craftingBottomLeft,
+            GuiFocus.next(targets.all, targets.boots.centreX(), targets.boots.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void craftingOutputDoesNotJumpToInventoryWhenMovingRight() {
+        PlayerTargets targets = new PlayerTargets();
+        assertNull(
+            "crafting output has no target to its right on a nearby row",
+            GuiFocus.next(targets.all, targets.output.centreX(), targets.output.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void armorDoesNotMoveLeft() {
+        PlayerTargets targets = new PlayerTargets();
+        assertNull(
+            "helmet has no target to its left",
+            GuiFocus.next(targets.all, targets.helmet.centreX(), targets.helmet.centreY(), GuiFocus.LEFT));
+        assertNull(
+            "chestplate has no target to its left",
+            GuiFocus.next(targets.all, targets.chestplate.centreX(), targets.chestplate.centreY(), GuiFocus.LEFT));
+        assertNull(
+            "leggings have no target to their left",
+            GuiFocus.next(targets.all, targets.leggings.centreX(), targets.leggings.centreY(), GuiFocus.LEFT));
+        assertNull(
+            "boots have no target to their left",
+            GuiFocus.next(targets.all, targets.boots.centreX(), targets.boots.centreY(), GuiFocus.LEFT));
+    }
+
+    @Test
+    public void pressingDownFromCraftingBottomReturnsToAlignedMainInventoryColumn() {
+        PlayerTargets targets = new PlayerTargets();
+        assertSame(
+            "bottom-left crafting input must reach main column 5 instead of far-left boots",
+            targets.mainTopRow[4],
+            GuiFocus.next(
+                targets.all,
+                targets.craftingBottomLeft.centreX(),
+                targets.craftingBottomLeft.centreY(),
+                GuiFocus.DOWN));
     }
 
     @Test
