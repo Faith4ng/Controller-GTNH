@@ -1,5 +1,7 @@
 package net.minecraft.client.gui;
 
+import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
@@ -62,6 +64,70 @@ public final class ControllerGtnhGuiBridge {
     @SuppressWarnings("unchecked")
     public static List<GuiButton> buttons(GuiScreen screen) {
         return screen.buttonList;
+    }
+
+    /**
+     * Every scrolling list this screen holds.
+     *
+     * <p>
+     * There is no registry to ask: 1.7.10 predates the list abstraction that would make one
+     * possible, so each screen keeps its own {@link GuiSlot} in its own private field. Walking the
+     * fields for anything that <i>is</i> a GuiSlot finds them without caring what they are called --
+     * and this matters because a name-based lookup would need one rule per screen, then break
+     * silently whenever a screen was added. The world list, the server list, the resource pack list
+     * and the language list are all found this way.
+     */
+    public static List<GuiSlot> slotLists(GuiScreen screen) {
+        List<GuiSlot> found = new ArrayList<GuiSlot>();
+        for (Class<?> type = screen.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            Field[] fields = type.getDeclaredFields();
+            for (int i = 0; i < fields.length; i++) {
+                Field field = fields[i];
+                if (!GuiSlot.class.isAssignableFrom(field.getType())) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(screen);
+                    if (value instanceof GuiSlot && !found.contains(value)) {
+                        found.add((GuiSlot) value);
+                    }
+                } catch (Exception ignored) {
+                    // A field we cannot read is a list we do not offer; the screen still works with
+                    // the pointer, so there is nothing worth breaking the frame over.
+                }
+            }
+        }
+        return found;
+    }
+
+    /** How many entries a list holds, including the ones scrolled out of view. */
+    public static int entryCount(GuiSlot list) {
+        return list.getSize();
+    }
+
+    public static int listWidth(GuiSlot list) {
+        return list.getListWidth();
+    }
+
+    /**
+     * Centre of one entry, in screen coordinates.
+     *
+     * <p>
+     * The arithmetic is the inverse of {@code func_148124_c}, which turns a coordinate back into an
+     * entry index -- the same formula the list itself uses to decide what the mouse is over, so a
+     * click aimed at this point is guaranteed to land on the entry it was aimed at.
+     */
+    public static int entryCentreY(GuiSlot list, int index) {
+        return list.top + list.headerPadding
+            + index * list.slotHeight
+            - list.getAmountScrolled()
+            + 4
+            + list.slotHeight / 2;
+    }
+
+    public static int entryCentreX(GuiSlot list) {
+        return list.left + list.width / 2;
     }
 
     public static void close(Minecraft mc) {

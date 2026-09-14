@@ -208,16 +208,29 @@ public final class ControllerInputHandler {
      * calls setGrabbed(false), because doing that on the way out would unlock the camera.
      *
      * <p>
-     * Not done in the main menu. A captured pointer there would leave a player who cannot use the
-     * pad with no way to reach Options, and no way to see why.
+     * Applied everywhere except one screen: Forge's config GUI is the way out of a controller that has
+     * stopped working, so its pointer is always left visible and reachable. Anywhere else a captured
+     * pointer is a nuisance at worst, because the pad can still drive every control on screen.
      */
     private void capturePointer(Minecraft mc) {
-        if (!settings.hidePointer || mc.theWorld == null) {
+        if (!settings.hidePointer || isConfigScreen(mc)) {
             return;
         }
         if (!Mouse.isGrabbed()) {
             Mouse.setGrabbed(true);
         }
+    }
+
+    /**
+     * True on Forge's config screen, which is deliberately exempt from pointer capture.
+     *
+     * <p>
+     * It is the one screen a player may need the real mouse on: turning the mod off from here is how a
+     * controller that has stopped cooperating gets fixed, and it is not somewhere to hide the pointer
+     * on a guess about whether the pad still works.
+     */
+    private static boolean isConfigScreen(Minecraft mc) {
+        return mc.currentScreen instanceof cpw.mods.fml.client.config.GuiConfig;
     }
 
     /**

@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiSlot;
 import net.minecraft.client.gui.inventory.ControllerGtnhContainerBridge;
 import net.minecraft.client.gui.inventory.ControllerGtnhCreativeScroll;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -128,27 +129,54 @@ public final class GuiNavigator {
                 }
             }
         }
+        // Scrolling lists are the third kind of thing a pad has to reach, and the easiest to forget:
+        // a world in the world list is not a button and not a slot, so without this the only reachable
+        // controls on that screen are the buttons underneath it -- and there is no way into a world.
+        List<GuiSlot> lists = ControllerGtnhGuiBridge.slotLists(gui);
+        for (int l = 0; l < lists.size(); l++) {
+            GuiSlot list = lists.get(l);
+            int count = ControllerGtnhGuiBridge.entryCount(list);
+            int centreX = ControllerGtnhGuiBridge.entryCentreX(list);
+            int listWidth = ControllerGtnhGuiBridge.listWidth(list);
+            for (int i = 0; i < count; i++) {
+                int centreY = ControllerGtnhGuiBridge.entryCentreY(list, i);
+                if (centreY < list.top || centreY > list.bottom) {
+                    continue; // scrolled out of view: there is nothing on screen to point at
+                }
+                targets.add(
+                    new GuiFocus.Target(
+                        centreX - listWidth / 2f,
+                        centreY - list.slotHeight / 2f,
+                        listWidth,
+                        list.slotHeight,
+                        list));
+            }
+        }
     }
 
     private void updateFocus(GuiScreen gui, ControllerState s) {
         if (targets.isEmpty()) {
-            focused = null;
+            focusPlaced = false;
             return;
         }
-        if (focused == null || !holds(focused.owner)) {
-            // First tick on this screen, or the thing under the focus is gone. Start near the middle,
-            // which is where the eye already is, and do not move on this tick -- a screen that opened
-            // should not also take a step.
-            focused = GuiFocus.nearest(targets, gui.width / 2f, gui.height / 2f);
-            if (focused != null) {
-                focusX = focused.centreX();
-                focusY = focused.centreY();
+        if (!focusPlaced) {
+            // First tick on this screen. Start near the middle, which is where the eye already is, and
+            // do not move on this tick: a screen that has just opened should not also take a step.
+            GuiFocus.Target start = GuiFocus.nearest(targets, gui.width / 2f, gui.height / 2f);
+            if (start != null) {
+                adopt(start);
             }
             return;
         }
-        focusX = focused.centreX();
-        focusY = focused.centreY();
-
+        // The target list is rebuilt every tick and its entries are new objects each time, so the
+        // focus cannot be held as a reference to one of them. It is held as a rectangle and re-anchored
+        // to whatever is nearest: normally itself, and after a list scrolls, whatever it scrolled to.
+        GuiFocus.Target at = GuiFocus.nearest(targets, focusX, focusY);
+        if (at == null) {
+            focusPlaced = false;
+            return;
+        }
+        adopt(at);
         // The d-pad's left and right take priority over the stick, and wrap around the row.
         if ((s.buttons & TritonProtocol.BTN_DPAD_LEFT) != 0) {
             repeat(GuiFocus.LEFT, true);
@@ -194,9 +222,7 @@ public final class GuiNavigator {
         GuiFocus.Target next = wrap ? GuiFocus.alongRow(targets, focusX, focusY, direction)
             : GuiFocus.next(targets, focusX, focusY, direction);
         if (next != null) {
-            focused = next;
-            focusX = next.centreX();
-            focusY = next.centreY();
+            adopt(next);
             return;
         }
         if (wrap || screen == null) {
@@ -212,13 +238,13 @@ public final class GuiNavigator {
         }
     }
 
-    private boolean holds(Object owner) {
-        for (int i = 0; i < targets.size(); i++) {
-            if (targets.get(i).owner == owner) {
-                return true;
-            }
-        }
-        return false;
+    /** Makes a target the focus, remembering only where it is. */
+    private void adopt(GuiFocus.Target target) {
+        focusX = target.centreX();
+        focusY = target.centreY();
+        focusWidth = target.width;
+        focusHeight = target.height;
+        focusPlaced = true;
     }
 
     /**
@@ -231,10 +257,10 @@ public final class GuiNavigator {
      * the pointer <i>goes</i> changed.
      */
     private void syncCursorToFocus(Minecraft mc, GuiScreen gui) {
-        if (focused == null) {
+        if (!focusPlaced) {
             return;
         }
-        cursor.set(focused.centreX(), focused.centreY(), gui.width, gui.height);
+        cursor.set(focusX, focusY, gui.width, gui.height);
         pushPointerToWindow(mc, gui);
     }
 
@@ -371,8 +397,8 @@ public final class GuiNavigator {
      * screen drawn after it, which is a far worse bug than a missing box.
      */
     public void drawHighlight() {
-        if (focused != null) {
-            drawBox(focused.x, focused.y, focused.width, focused.height);
+        if (focusPlaced) {
+            drawBox(focusX - focusWidth / 2f, focusY - focusHeight / 2f, focusWidth, focusHeight);
             return;
         }
         if (!snapped || !cursor.isPlaced()) {
@@ -417,11 +443,15 @@ public final class GuiNavigator {
     /** Everything the focus can land on in the current screen, rebuilt every tick. */
     private final List<GuiFocus.Target> targets = new ArrayList<GuiFocus.Target>();
 
-    private GuiFocus.Target focused;
+    private boolean focusPlaced;
 
     private float focusX;
 
     private float focusY;
+
+    private float focusWidth;
+
+    private float focusHeight;
 
     private int focusRepeatCountdown;
 
@@ -445,7 +475,7 @@ public final class GuiNavigator {
         screen = current;
         cursor.centre(current.width, current.height);
         pushPointerToWindow(mc, current);
-        focused = null;
+        focusPlaced = false;
         lastFocusDirection = -1;
         focusRepeatCountdown = 0;
     }
