@@ -704,12 +704,24 @@ public final class GuiNavigator {
         if (down && !clickWasDown) {
             boolean sameSpot = Math.abs(cursor.x() - lastClickX) <= 3 && Math.abs(cursor.y() - lastClickY) <= 3;
             boolean quick = now - lastClickMs <= DOUBLE_CLICK_MS;
-            if (sameSpot && quick && focusOwner instanceof GuiSlot) {
-                // Aiming at a world and pressing the button means opening it, and the list itself only
-                // loads a world on a double click. The decision is made here because a player pointing
-                // at a row with a stick should not also have to press twice in quick succession.
-                ControllerGtnhGuiBridge.activateListEntry((GuiSlot) focusOwner, cursor.x(), cursor.y());
-                lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
+            if (focusOwner instanceof GuiSlot) {
+                GuiSlot list = (GuiSlot) focusOwner;
+                if (sameSpot && quick) {
+                    // Same row, pressed twice: open it. The list loads a world only on a double click,
+                    // and a player pointing at a row with a stick should not have to press twice in
+                    // quick succession to get there.
+                    ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), true);
+                    lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
+                    clickWasDown = down;
+                    return;
+                }
+                // The first press selects. Without this nothing happened until the second press -- a
+                // GuiSlot listens to its own mouse handling, not to the screen's, so the injected click
+                // below never reached it and the rows read as unselectable.
+                ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), false);
+                lastClickMs = now;
+                lastClickX = cursor.x();
+                lastClickY = cursor.y();
                 clickWasDown = down;
                 return;
             }

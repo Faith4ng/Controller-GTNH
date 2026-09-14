@@ -313,23 +313,26 @@ public final class ControllerGtnhGuiBridge {
     }
 
     /**
-     * Opens the entry of a scrolling list that sits at a point.
+     * Selects the entry of a scrolling list that sits at a point, and optionally opens it as well.
      *
      * <p>
      * The list's own click handler distinguishes a single click from a double one, and does different
-     * things with them: the world list selects a world on one click and <i>loads</i> it on two. Aiming
-     * a controller at a world and pressing the button is the double click as far as a player is
-     * concerned, so that is what gets delivered -- after the single click, so the selection and the
-     * buttons that depend on it stay consistent.
+     * things with them: the world list selects a world on one click and <i>loads</i> it on two. The
+     * caller therefore has both halves available -- selecting on the first press is what makes the
+     * buttons that depend on a selection appear in time for the second one.
      *
      * <p>
      * The index comes from the list itself, using the same coordinate-to-entry function it uses to
-     * decide what the mouse is over, so this cannot disagree with what is drawn.
+     * decide what the mouse is over, so this cannot disagree with what is drawn. Blank space between
+     * rows is not an entry and produces no activation.
      */
-    public static void activateListEntry(GuiSlot list, int x, int y) {
+    public static void activateListEntry(GuiSlot list, int x, int y, boolean open) {
         int index = list.func_148124_c(x, y);
-        if (index >= 0) {
-            list.elementClicked(index, false, x, y);
+        if (index < 0) {
+            return;
+        }
+        list.elementClicked(index, false, x, y);
+        if (open) {
             list.elementClicked(index, true, x, y);
         }
     }
