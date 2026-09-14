@@ -5,6 +5,8 @@ import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
+import org.lwjgl.input.Mouse;
+
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.api.DeviceBackend;
 import com.controllergtnh.config.ControllerSettings;
@@ -187,10 +189,33 @@ public final class ControllerInputHandler {
             seconds = 0.016f; // after a stall, do not lurch
         }
         if (inGui) {
+            capturePointer(mc);
             // Same reason as the camera: the pointer has to move on the frame.
             guiNav.updatePointer(mc, backend.state(), settings, seconds);
         } else {
             applyLook(mc, backend.state(), seconds);
+        }
+    }
+
+    /**
+     * Hides the system arrow by capturing the mouse, which is the only mechanism available.
+     *
+     * <p>
+     * 1.7.10 has no cursor API and Minecraft deliberately does not grab the mouse in a GUI, so
+     * asking LWJGL to capture it is the one lever that hides the pointer. Minecraft itself releases
+     * it when the screen closes -- it grabs the mouse again for the world -- so nothing here ever
+     * calls setGrabbed(false), because doing that on the way out would unlock the camera.
+     *
+     * <p>
+     * Not done in the main menu. A captured pointer there would leave a player who cannot use the
+     * pad with no way to reach Options, and no way to see why.
+     */
+    private void capturePointer(Minecraft mc) {
+        if (!settings.hidePointer || mc.theWorld == null) {
+            return;
+        }
+        if (!Mouse.isGrabbed()) {
+            Mouse.setGrabbed(true);
         }
     }
 

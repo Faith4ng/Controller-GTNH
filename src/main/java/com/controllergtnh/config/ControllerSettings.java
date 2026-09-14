@@ -47,6 +47,12 @@ public final class ControllerSettings {
     public boolean assistedCursor = true;
     /** How far, in GUI pixels, a button or slot starts pulling the pointer towards its centre. */
     public double snapRadius = 26.0;
+    /**
+     * Capture the mouse while a screen is open in a world, which is the only way 1.7.10 will hide
+     * the arrow. Not done in the main menu on purpose: a grabbed pointer there would leave a player
+     * with no way to click Options if anything went wrong with the pad.
+     */
+    public boolean hidePointer = true;
     public boolean invertLookY = false;
     /** Use the right trackpad for look even when the IMU is streaming. */
     public boolean preferTrackpadLook = true;
@@ -142,6 +148,12 @@ public final class ControllerSettings {
                 "assistedCursor",
                 true,
                 "Draw a ring around the pointer in menus and inventories, and let it drift towards the button or slot it is near. Off returns to the plain arrow with no snapping.")
+                .getBoolean(true);
+            hidePointer = cfg.get(
+                CAT_LOOK,
+                "hidePointer",
+                true,
+                "Hide the system arrow while a screen is open in a world, by capturing the mouse. Buttons stop responding to hover, because a captured mouse reports movement rather than a position. Never applied in the main menu, so there is always a way back.")
                 .getBoolean(true);
             snapRadius = cfg.get(
                 CAT_LOOK,

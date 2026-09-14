@@ -1,5 +1,7 @@
 package com.controllergtnh.proxy;
 
+import net.minecraftforge.common.MinecraftForge;
+
 import com.controllergtnh.ControllerMod;
 import com.controllergtnh.api.DeviceBackend;
 import com.controllergtnh.client.BackendProvider;
@@ -49,6 +51,11 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance()
             .bus()
             .register(this);
+        // Two buses, and a handler has to be on the one that carries its events. The tick events
+        // live on FML's; GuiScreenEvent is a Forge event, and registering only on FML's is why the
+        // cursor highlight silently never drew -- the listener existed, was annotated, and was never
+        // called.
+        MinecraftForge.EVENT_BUS.register(handler);
         log.info("Controller input handler registered");
     }
 
