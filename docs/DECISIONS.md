@@ -311,3 +311,16 @@ GuiContainerCreative$ContainerCreative.func_148329_a:(F)V   ← scrollTo
 
 同时确认**反射用的字符串没有被改写**（仍是 `"currentScroll"` / `"field_147067_x"`）——所以那两套
 名字必须都试，且这套逻辑只在真机 GUI 里可验（`docs/MANUAL-TEST.md` G7）。
+
+## 二十三、传输路径"已被真机验证"的状态（2026-09-14）
+
+发布前必须分清哪条路径是**测过的**，哪条只是"写完了"：
+
+| 路径 | Windows | Linux | 结论 |
+|---|---|---|---|
+| hid4java 0.8.0（+ 自带 JNA） | ✅ E1/E2 交叉验证 | ✅ Linux 真机：261.6 Hz、`seq 32674/0/2` | **发布默认** |
+| Panama FFM | ✅ E2（`WindowsHidTransport`） | ❌ 真机失败（`HIDIOCSFEATURE`，且 errno 读取本身有错） | 未来优化，不阻塞发布 |
+
+所以"JDK 22+ 走 Panama、否则 hid4java"这个矩阵**暂缓执行**：在 Linux 侧把 Panama 修好并重新
+验证之前，所有版本都走 hid4java。这不是倒退——hid4java 打包了全平台原生库（含 Steam Deck 的
+linux-arm64），两条基线都能跑，代价只是 jar 大 2.9 MB。

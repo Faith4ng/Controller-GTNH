@@ -138,6 +138,36 @@ dispatch 库。它走的是 JNA 里硬编码的 `"/com/sun/jna/" + RESOURCE_PREF
 `runClient` 里的目录形态（`build/resources/main`），因为该形态同样携带嵌套 jar，理论上与 jar
 形态同路径，但仍需一次实机确认。
 
+### E4 结果（Linux 真机，WSL + usbipd-win）：**PASS**，并暴露两个隐患
+
+这台机器上从来没有 1.7.10 客户端，于是让 WSL 自己把手柄接过来：`usbipd-win` 转发 →
+WSL 内核自带 `vhci-hcd` → `/dev/hidraw0`。环境反而比 Windows 更干净：内核只有
+`hid-generic`、**没有 `hid-steam`** 来抢设备；转发后整个 WSL 只有这一个 HID 节点；权限由
+`tools/wsl-usb-setup.sh` 写的 udev 规则给到 0666。
+
+| 验证 | 方式 | 结果 |
+|---|---|---|
+| 枚举 | E4 `SmokeTest` | 认到设备，但 **hidapi 报了 3 条**（见隐患一） |
+| 读数（探针） | `build.sh probe --transport=hid4java` | 700 ms 内 **190 个状态帧 ≈ 271 Hz** |
+| 读数（mod 的传输层） | `LiveReadTest` | `LIVE READ PASS`；`accel z = 0.994` = 1g 重力，说明 IMU 字节是真的被解出来了 |
+| 端到端（真游戏） | `./gradlew runClient` + `logDiagnostics=true` | **261.6 Hz**；`seq(+1/dup/jump)=32674/0/2`；`unknown={}`；`battery=56% imu=true` |
+
+**隐患一：hidapi 会把同一个 hidraw 节点枚举多次。** 3 条记录的 `path` 全是 `/dev/hidraw0`
+（Triton 一个接口上挂了多个 HID collection）。探针按"每条都开一次"跑，第三次直接
+`free(): invalid size` + core dump —— **hidapi 的堆扛不住同进程重复打开同一节点**。
+`TransportBackendProvider` 已按 `path` 去重：既防崩，也避免"第一次 open 失败后又去开同一台设备"。
+
+**隐患二：Panama 的 Linux 路径在真机上是坏的。** `panama/LinuxHidTransport` 在
+`HIDIOCSFEATURE`（关闭 lizard mode 那一步）抛异常，而且它报的 `errno=-1` 本身就不成立——
+errno 不可能是负数，说明**读 errno 的方式也错了**。这条路径此前只在 Windows 上验证过
+（`WindowsHidTransport`，E2）。**发布版因此继续以 hid4java 为准**：它是唯一在 Windows 与
+Linux 都被真机验证过的传输路径。
+
+**与 Windows 的差异（都是好消息）**：有线连接下 Linux 的报告长度同样是 54 字节；Windows 上
+那些"未知报告"（`0x7B` 无线遥测 ~2.0 Hz、`0x44` 与触觉相关）在这次**有线 + Linux** 会话里
+一个都没出现（`unknown={}`）——与 `0x7B` 的名字（radio telemetry）和 `0x44` 的触觉关联一致，
+不是新问题。
+
 ## E5 — GTNH starter/RFG 产出的 jar 能否在 vanilla Forge 1.7.10 + Java 8 上加载
 
 **问题**：现代化侧工具链（Gradle 9.3.1 + JDK 25 + RetroFuturaGradle + Jabel→Java 8 字节码）
