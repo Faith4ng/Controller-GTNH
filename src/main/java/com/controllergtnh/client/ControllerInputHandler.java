@@ -6,6 +6,7 @@ import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.Display;
 
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.api.DeviceBackend;
@@ -226,6 +227,15 @@ public final class ControllerInputHandler {
      */
     private void capturePointer(Minecraft mc) {
         if (!settings.hidePointer || isConfigScreen(mc)) {
+            return;
+        }
+        if (!Display.isActive()) {
+            // The window is in the background, so whoever is using the mouse is using it elsewhere.
+            // A grabbed pointer is grabbed for the whole desktop, not just for this window, so
+            // release it here; the next frame of actual play grabs it straight back.
+            if (Mouse.isGrabbed() && mc.currentScreen != null) {
+                Mouse.setGrabbed(false);
+            }
             return;
         }
         if (!Mouse.isGrabbed()) {
