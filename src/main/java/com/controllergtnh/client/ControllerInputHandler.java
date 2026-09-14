@@ -49,6 +49,11 @@ public final class ControllerInputHandler {
      * starts a fresh run.
      */
     private boolean devScriptCouldRun;
+    /**
+     * Buttons seen since the last diagnostic line; a press between two samples is otherwise
+     * invisible, and "the log shows nothing" would be mistaken for "the controller sent nothing".
+     */
+    private int buttonsSinceLastLog;
 
     public ControllerInputHandler(ControllerSettings settings, BackendProvider provider) {
         this.settings = settings;
@@ -89,6 +94,7 @@ public final class ControllerInputHandler {
 
         backend.poll();
         ControllerState s = backend.state();
+        buttonsSinceLastLog |= s.buttons;
 
         keys.sample(s, settings, !guiOpen);
         keys.commit();
@@ -110,7 +116,7 @@ public final class ControllerInputHandler {
             }
         }
         applyMenuToggle(mc, s, guiOpen);
-        maybeLogDiagnostics();
+        maybeLogDiagnostics(s);
     }
 
     /**
@@ -189,6 +195,10 @@ public final class ControllerInputHandler {
         return true;
     }
 
+    private static String round(float v) {
+        return String.format(java.util.Locale.ROOT, "%.3f", v);
+    }
+
     private void applyLook(Minecraft mc, ControllerState s) {
         look.update(s, settings.preferTrackpadLook, 0.05f);
         float yaw = look.consumeYaw();
@@ -239,7 +249,7 @@ public final class ControllerInputHandler {
         }
     }
 
-    private void maybeLogDiagnostics() {
+    private void maybeLogDiagnostics(ControllerState s) {
         if (!settings.logDiagnostics) {
             return;
         }
@@ -247,6 +257,31 @@ public final class ControllerInputHandler {
             return;
         }
         diagnosticCountdown = DIAGNOSTIC_TICKS;
+        com.controllergtnh.proxy.CommonProxy.log.info(
+            "input: buttons seen=0x" + Integer.toHexString(buttonsSinceLastLog)
+                + " now=0x"
+                + Integer.toHexString(s.buttons)
+                + " stickL=("
+                + round(s.stickLeftX)
+                + ","
+                + round(s.stickLeftY)
+                + ")"
+                + " stickR=("
+                + round(s.stickRightX)
+                + ","
+                + round(s.stickRightY)
+                + ")"
+                + " trg=("
+                + round(s.triggerLeft)
+                + ","
+                + round(s.triggerRight)
+                + ")"
+                + " padR=("
+                + round(s.padRightX)
+                + ","
+                + round(s.padRightY)
+                + ")");
+        buttonsSinceLastLog = 0;
         if (backend instanceof TritonBackend) {
             TritonBackend t = (TritonBackend) backend;
             com.controllergtnh.proxy.CommonProxy.log.info(
