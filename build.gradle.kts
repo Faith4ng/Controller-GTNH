@@ -13,7 +13,7 @@ plugins {
 // handed over for testing has to be identifiable from its name alone: bump the patch for every
 // round of fixes, the minor when something actually changes shape.
 // ---------------------------------------------------------------------------------------
-version = "0.4.10"
+version = "0.4.11"
 
 // ---------------------------------------------------------------------------------------
 // Nested transport jar (docs/DECISIONS.md 十七/十八, docs/findings-JNA.md)
