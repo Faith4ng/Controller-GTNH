@@ -224,10 +224,22 @@ public final class GuiNavigator {
         }
     }
 
-    /** Which way the right stick is pointing, as one of four directions, or -1 for "not enough". */
+    /**
+     * Which way either stick is pointing, as one of four directions, or -1 for "not enough".
+     *
+     * <p>
+     * Both sticks drive the focus. The right one is already under the thumb that moves the free
+     * cursor, and in a screen the left one has nothing else to do -- it walks the player only when
+     * there is no screen up. Whichever is deflected further wins, so a stick resting off centre
+     * cannot drag the other one's direction towards itself.
+     */
     private int stickDirection(ControllerState s) {
-        float ax = s.stickRightX;
-        float ay = -s.stickRightY; // screen-style Y, so forward is positive
+        float rx = s.stickRightX;
+        float ry = -s.stickRightY; // screen-style Y, so forward is positive
+        float lx = s.stickLeftX;
+        float ly = -s.stickLeftY;
+        float ax = Math.abs(lx) > Math.abs(rx) ? lx : rx;
+        float ay = Math.abs(ly) > Math.abs(ry) ? ly : ry;
         if (Math.abs(ax) < FOCUS_STICK_THRESHOLD && Math.abs(ay) < FOCUS_STICK_THRESHOLD) {
             return -1;
         }
