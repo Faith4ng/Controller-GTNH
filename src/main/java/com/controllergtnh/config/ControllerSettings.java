@@ -24,8 +24,6 @@ public final class ControllerSettings {
     public final File file;
 
     public boolean enabled = true;
-    /** Ignore the physical keyboard while a pad key is held, so W does not double-fire. */
-    public boolean exclusiveKeys = true;
 
     public double stickDeadzone = 0.20;
     /** Fraction of stick travel that counts as "fully committed" for a digital action. */
@@ -67,7 +65,7 @@ public final class ControllerSettings {
     /** Milliseconds of rumble after taking damage. */
     public int hurtHapticMillis = 140;
 
-    /** Drive the game from {@link com.controllergtnh.api.FakeBackend} instead of hardware. */
+    /** Drive the game from the scripted {@link com.controllergtnh.client.DevSignalBackend} instead of hardware. */
     public boolean devFakeBackend = false;
     public boolean logDiagnostics = false;
 
@@ -107,12 +105,6 @@ public final class ControllerSettings {
                     "enabled",
                     true,
                     "Master switch. With it off no controller is ever opened, so the mod costs nothing.")
-                .getBoolean(true);
-            exclusiveKeys = cfg.get(
-                CAT_GENERAL,
-                "exclusiveKeyInjection",
-                true,
-                "When the pad holds an action whose key is also physically bound, ignore the keyboard for that key. Turn off only to debug double input.")
                 .getBoolean(true);
             stickDeadzone = cfg
                 .get(
