@@ -195,20 +195,18 @@ public final class ControllerInputHandler {
     }
 
     /**
-     * Draws the ring cursor over whatever screen is open.
+     * Draws the assisted cursor's highlight over whatever screen is open.
      *
      * <p>
      * A post-draw event rather than a frame event, because anything drawn from the frame would end
-     * up underneath the screen the game is about to paint. There is no way to hide the OS pointer
-     * from here -- Minecraft does not grab the mouse in a GUI and 1.7.10 has no cursor API -- so the
-     * ring is drawn around it and sized to read as a sight rather than as a second cursor.
+     * up underneath the screen the game is about to paint.
      */
     @SubscribeEvent
     public void onDrawScreen(GuiScreenEvent.DrawScreenEvent.Post event) {
         if (!settings.enabled || !settings.assistedCursor || event.gui == null) {
             return;
         }
-        guiNav.drawCursor();
+        guiNav.drawHighlight();
     }
 
     /**

@@ -14,8 +14,16 @@ public final class GuiCursor {
     /** GUI pixels travelled for one full trackpad sweep. */
     public static final float PIXELS_PER_SWEEP = 900f;
 
-    /** GUI pixels per second at full stick deflection. */
-    public static final float PIXELS_PER_SECOND = 700f;
+    /**
+     * GUI pixels per second at full stick deflection.
+     *
+     * <p>
+     * Halved after the first session with the assisted cursor: at seven hundred the pointer crossed
+     * a whole screen in a fifth of a second, which is far too fast to feel the pull on a target, let
+     * alone stop on it. The trackpad constant above is untouched -- that one is an absolute position,
+     * not a speed, so it never had this problem.
+     */
+    public static final float PIXELS_PER_SECOND = 350f;
 
     private float x;
     private float y;

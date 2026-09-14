@@ -125,6 +125,10 @@ public final class GuiNavigator {
         }
         float bestX = 0f;
         float bestY = 0f;
+        float bestLeft = 0f;
+        float bestTop = 0f;
+        float bestWidth = 0f;
+        float bestHeight = 0f;
         float bestDist = radius;
         boolean found = false;
 
@@ -142,6 +146,10 @@ public final class GuiNavigator {
                     bestDist = dist;
                     bestX = tx;
                     bestY = ty;
+                    bestLeft = button.xPosition;
+                    bestTop = button.yPosition;
+                    bestWidth = button.width;
+                    bestHeight = button.height;
                     found = true;
                 }
             }
@@ -166,11 +174,21 @@ public final class GuiNavigator {
                     bestDist = dist;
                     bestX = tx;
                     bestY = ty;
+                    bestLeft = left + slot.xDisplayPosition;
+                    bestTop = top + slot.yDisplayPosition;
+                    bestWidth = 16f;
+                    bestHeight = 16f;
                     found = true;
                 }
             }
         }
 
+        if (found) {
+            snapLeft = bestLeft;
+            snapTop = bestTop;
+            snapWidth = bestWidth;
+            snapHeight = bestHeight;
+        }
         return found && cursor.pullTowards(bestX, bestY, radius, SNAP_STRENGTH, dtSeconds, gui.width, gui.height);
     }
 
@@ -181,24 +199,24 @@ public final class GuiNavigator {
     }
 
     /**
-     * Draws the ring that stands in for an arrow cursor.
+     * Draws a box around whatever the cursor is being pulled towards.
      *
      * <p>
-     * Called from the post-draw event, so it lands on top of the screen rather than under it. GL
-     * state is saved and restored around it: a ring that leaves the texture unit disabled would
-     * corrupt every screen drawn after it, which is a far worse bug than a missing cursor.
+     * A highlight on the target rather than a ring around the pointer, because the OS pointer cannot
+     * be hidden: a ring around it reads as two cursors stacked on each other, while a box around the
+     * button says the same thing in the game's own vocabulary -- it is how Minecraft already marks
+     * what the mouse is over.
+     *
+     * <p>
+     * Called from the post-draw event, so it lands on top of the screen rather than under it. This is
+     * raw GL, because GlStateManager does not exist before 1.8, and raw GL means every piece of state
+     * has to be restored by hand: a highlight that left texture mapping off would corrupt every
+     * screen drawn after it, which is a far worse bug than a missing box.
      */
-    public void drawCursor() {
-        if (!cursor.isPlaced()) {
+    public void drawHighlight() {
+        if (!snapped || !cursor.isPlaced()) {
             return;
         }
-        float cx = cursor.x();
-        float cy = cursor.y();
-        float radius = snapped ? RING_SNAPPED : RING_FREE;
-        // GlStateManager does not exist before 1.8, so this is raw GL -- and raw GL means every
-        // piece of state has to be put back by hand. GL_ALL_ATTRIB_BITS is the blunt version of
-        // that, and it is the right one here: a ring that leaves texture mapping off would corrupt
-        // every screen drawn after it.
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
@@ -206,11 +224,11 @@ public final class GuiNavigator {
         GL11.glLineWidth(2f);
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawing(GL11.GL_LINE_LOOP);
-        tessellator.setColorRGBA_F(1f, 1f, 1f, snapped ? 1f : 0.75f);
-        for (int i = 0; i < 28; i++) {
-            double angle = i * Math.PI * 2.0 / 28.0;
-            tessellator.addVertex(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius, 0.0);
-        }
+        tessellator.setColorRGBA_F(1f, 1f, 1f, 0.9f);
+        tessellator.addVertex(snapLeft, snapTop, 0.0);
+        tessellator.addVertex(snapLeft + snapWidth, snapTop, 0.0);
+        tessellator.addVertex(snapLeft + snapWidth, snapTop + snapHeight, 0.0);
+        tessellator.addVertex(snapLeft, snapTop + snapHeight, 0.0);
         tessellator.draw();
         GL11.glPopAttrib();
     }
@@ -221,12 +239,16 @@ public final class GuiNavigator {
      * pushing anywhere can always outrun it.
      */
     private static final float SNAP_STRENGTH = 90f;
-    /** Half the size of the ring drawn around the cursor, and of the wider one while snapped. */
-    private static final float RING_FREE = 7.5f;
-
-    private static final float RING_SNAPPED = 9.5f;
-
     private boolean snapped;
+
+    /** The rectangle of whatever is currently pulling the cursor, for the highlight. */
+    private float snapLeft;
+
+    private float snapTop;
+
+    private float snapWidth;
+
+    private float snapHeight;
 
     /** Where the OS pointer was last placed by us, to recognise a real mouse by its absence. */
     private int lastPushedX = Integer.MIN_VALUE;

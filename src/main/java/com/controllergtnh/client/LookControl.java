@@ -25,8 +25,16 @@ public final class LookControl {
     /** Degrees for one full trackpad sweep, before the vanilla sensitivity curve is applied. */
     public static final float DEGREES_PER_SWEEP = 280f;
 
-    /** Degrees per second at full right-stick deflection, used when the pad is not preferred. */
-    public static final float STICK_DEGREES_PER_SECOND = 220f;
+    /**
+     * Degrees per second at full right-stick deflection, used when the pad is not preferred.
+     *
+     * <p>
+     * Raised from 220 on request, so the camera keeps pace as the pointer gets slower. The two are
+     * unrelated settings that happen to be tuned in the same session: this one is steering a view
+     * that the player is already looking at, where overshoot is cheap, and the other is aiming at a
+     * sixteen pixel slot, where it is not.
+     */
+    public static final float STICK_DEGREES_PER_SECOND = 330f;
 
     /** Pad positions live in 0..1 with the centre at 0.5. */
     private static final float PAD_CENTRE = 0.5f;
