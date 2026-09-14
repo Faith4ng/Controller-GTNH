@@ -190,7 +190,7 @@ if (configuration.relocateShadowedDependencies) {                            // 
 | 层 | 位置 | 职责 |
 |---|---|---|
 | **WSL** | `/home/oyxl/Projects/Controller-GTNH` | 编辑、`spotlessApply build`、**121 个**纯 JVM 单元测试 |
-| **Windows dev** | `D:\Projects\Controller-GTNH-dev`（GitHub private 同步） | **主开发环境**：`runClient25`，真手柄 / 真 GPU / 可断点 |
+| **Windows dev** | `C:\Users\user\Desktop\Controller-GTNH-dev`（GitHub private 同步） | **主开发环境**：`runClient25`，真手柄 / 真 GPU / 可断点 |
 | **最小 Prism** | 轻量 Java 25 实例（lwjgl3ify 3.0.33） | **里程碑验收**：reobf jar + production classloader |
 | **完整 GTNH** | `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 发布前整合包冲突验证（启动慢，不日常用） |
 
@@ -229,11 +229,18 @@ tag 带下来”，不是“版本号对不对”。
 ### Windows dev：主开发环境
 
 ```powershell
-cd D:\Projects\Controller-GTNH-dev
+cd C:\Users\user\Desktop\Controller-GTNH-dev
+git fetch --all --tags     # 首次 clone 若早于 tag 推送，需要这一步
 git pull
 .\gradlew.bat spotlessApply build
 .\gradlew.bat runClient25
 ```
+
+`runClient25` 会自己下载它需要的 JDK 25 toolchain（JetBrains JBR，约百 MB），**不需要手工装 JDK 25**；
+首次会慢，之后走缓存。控制台里的中文乱码（javac 的“某些输入文件使用或覆盖了已过时的 API”变成方块字）
+是 Windows 控制台代码页与 javac 的 UTF-8 输出不匹配，内容只是反编译 MC 的提示，不影响构建。
+
+构建日志会提示 `Build script update from 2.0.20 to 2.0.29 available`：**不要手动升级**（§三已锁定版本策略）。
 
 **主命令是 `runClient25`，不是 `runClient`。** GTNHGradle 的 `ModernJavaModule` 给 `runClient25`
 注入 lwjgl3ify + Hodgepodge + 现代 JVM 参数，运行在 **Java 25 + LWJGL3 + `org.lwjglx` 兼容层**上，
