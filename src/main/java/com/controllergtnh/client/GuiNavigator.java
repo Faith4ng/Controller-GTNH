@@ -16,11 +16,14 @@ import net.minecraft.inventory.Slot;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.config.ControllerSettings;
 import com.controllergtnh.triton.TritonProtocol;
+
+import cpw.mods.fml.client.GuiScrollingList;
 
 /**
  * A pointer for GUIs, driven by the controller.
@@ -161,6 +164,31 @@ public final class GuiNavigator {
                         list));
             }
         }
+        if (ControllerGtnhGuiBridge.forgeListsReadable()) {
+            // Forge's own lists (the mod list, the in-game mod options) are GuiScrollingList, and that is
+            // not a GuiSlot: without this their entries are not targets at all, and a screen whose
+            // buttons only appear once something is selected -- the Config button on the mod list --
+            // cannot be reached no matter where the focus goes.
+            List<GuiScrollingList> scrolling = ControllerGtnhGuiBridge.scrollingLists(gui);
+            for (int l = 0; l < scrolling.size(); l++) {
+                GuiScrollingList list = scrolling.get(l);
+                int count = ControllerGtnhGuiBridge.forgeEntryCount(list);
+                int left = ControllerGtnhGuiBridge.forgeLeft(list);
+                int height = ControllerGtnhGuiBridge.forgeSlotHeight(list);
+                int right = left;
+                for (int i = 0; i < count; i++) {
+                    int entryTop = ControllerGtnhGuiBridge.forgeEntryTop(list, i, left + 1);
+                    if (entryTop < 0) {
+                        continue; // scrolled out of view: there is nothing on screen to point at
+                    }
+                    if (right <= left) {
+                        // Once is enough: every entry spans the same columns.
+                        right = ControllerGtnhGuiBridge.forgeEntryRight(list, entryTop + height / 2, left);
+                    }
+                    targets.add(new GuiFocus.Target(left, entryTop, right - left, height, list));
+                }
+            }
+        }
     }
 
     private void updateFocus(GuiScreen gui, ControllerState s) {
@@ -268,10 +296,21 @@ public final class GuiNavigator {
      */
     private void syncCursorToFocus(Minecraft mc, GuiScreen gui) {
         if (!focusPlaced) {
+            pushedFocusValid = false;
+            return;
+        }
+        if (pushedFocusValid && focusX == pushedFocusX && focusY == pushedFocusY) {
+            // The focus has not moved, so the pointer is already where it belongs. Pushing it again
+            // every tick would drag a real mouse back twenty times a second -- in the main menu as
+            // much as in a container -- and the player would have no way to reach anything by hand.
             return;
         }
         cursor.set(focusX, focusY, gui.width, gui.height);
-        pushPointerToWindow(mc, gui);
+        if (pushPointerToWindow(mc, gui)) {
+            pushedFocusX = focusX;
+            pushedFocusY = focusY;
+            pushedFocusValid = true;
+        }
     }
 
     /**
@@ -534,11 +573,19 @@ public final class GuiNavigator {
 
     private int lastPushedY = Integer.MIN_VALUE;
 
+    /** Where the focus was when the pointer was last put on it, so it is only chased when it moves. */
+    private float pushedFocusX;
+
+    private float pushedFocusY;
+
+    private boolean pushedFocusValid;
+
     private void enter(Minecraft mc, GuiScreen current) {
         screen = current;
         cursor.centre(current.width, current.height);
         pushPointerToWindow(mc, current);
         focusPlaced = false;
+        pushedFocusValid = false;
         lastFocusDirection = -1;
         focusRepeatCountdown = 0;
     }
@@ -550,6 +597,7 @@ public final class GuiNavigator {
         clickWasDown = false;
         escapeWasDown = false;
         heldButton = -1;
+        pushedFocusValid = false;
         cursor.forget();
     }
 
@@ -596,10 +644,19 @@ public final class GuiNavigator {
         }
     }
 
-    /** Put the OS pointer where our cursor is, so what is drawn is what will be clicked. */
-    private void pushPointerToWindow(Minecraft mc, GuiScreen gui) {
-        if (!Mouse.isCreated() || gui.width <= 0 || gui.height <= 0) {
-            return;
+    /**
+     * Put the OS pointer where our cursor is, so what is drawn is what will be clicked.
+     *
+     * <p>
+     * Never while another application has focus: the player is using the mouse over there, and
+     * dragging a cursor they are not looking at is at best pointless and at worst a mouse they
+     * cannot use anywhere on the desktop.
+     *
+     * @return whether the pointer was actually moved
+     */
+    private boolean pushPointerToWindow(Minecraft mc, GuiScreen gui) {
+        if (!Mouse.isCreated() || gui.width <= 0 || gui.height <= 0 || !Display.isActive()) {
+            return false;
         }
         int windowX = GuiCursor.toWindowX(cursor.x(), gui.width, mc.displayWidth);
         int windowY = GuiCursor.toWindowY(cursor.y(), gui.height, mc.displayHeight);
@@ -609,9 +666,11 @@ public final class GuiNavigator {
             // apart from a real mouse the player moved.
             lastPushedX = windowX;
             lastPushedY = windowY;
+            return true;
         } catch (RuntimeException ignored) {
             // Some platforms refuse to place a cursor. The pointer still works, it just is not
             // moved for the player, and that is not worth a log line every tick.
+            return false;
         }
     }
 
@@ -651,6 +710,23 @@ public final class GuiNavigator {
                 // at a row with a stick should not also have to press twice in quick succession.
                 ControllerGtnhGuiBridge.activateListEntry((GuiSlot) focusOwner, cursor.x(), cursor.y());
                 lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
+                clickWasDown = down;
+                return;
+            }
+            if (focusOwner instanceof GuiScrollingList && ControllerGtnhGuiBridge.forgeListsReadable()) {
+                GuiScrollingList list = (GuiScrollingList) focusOwner;
+                if (sameSpot && quick) {
+                    ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), true);
+                    lastClickMs = 0L; // a third press starts a fresh pair instead of reopening
+                    clickWasDown = down;
+                    return;
+                }
+                // The first press selects, so whatever the screen only shows for a selection is already
+                // there by the time the second press looks for it.
+                ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), false);
+                lastClickMs = now;
+                lastClickX = cursor.x();
+                lastClickY = cursor.y();
                 clickWasDown = down;
                 return;
             }

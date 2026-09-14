@@ -1,10 +1,13 @@
 package net.minecraft.client.gui;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
+
+import cpw.mods.fml.client.GuiScrollingList;
 
 /**
  * Drives a {@link GuiScreen}'s input handling from the controller.
@@ -99,6 +102,185 @@ public final class ControllerGtnhGuiBridge {
             }
         }
         return found;
+    }
+
+    /**
+     * Every Forge scrolling list this screen holds.
+     *
+     * <p>
+     * Forge's own lists, including those in {@code GuiModList} and {@code GuiIngameModOptions}, use
+     * {@link GuiScrollingList}, which is not a {@link GuiSlot} and therefore cannot be found by
+     * {@link #slotLists}. Without the mod-list entries, no mod can be selected and controls that
+     * depend on that selection, such as Config, remain hidden forever.
+     */
+    public static List<GuiScrollingList> scrollingLists(GuiScreen screen) {
+        List<GuiScrollingList> found = new ArrayList<GuiScrollingList>();
+        for (Class<?> type = screen.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            Field[] fields = type.getDeclaredFields();
+            for (int i = 0; i < fields.length; i++) {
+                Field field = fields[i];
+                if (!GuiScrollingList.class.isAssignableFrom(field.getType())) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(screen);
+                    if (value instanceof GuiScrollingList && !found.contains(value)) {
+                        found.add((GuiScrollingList) value);
+                    }
+                } catch (Exception ignored) {
+                    // A field we cannot read is a list we do not offer; the screen still works with
+                    // the pointer, so there is nothing worth breaking the frame over.
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Reflection handles on the protected members of Forge's lists.
+     *
+     * <p>
+     * A bridge class cannot be dropped into {@code cpw.mods.fml.client} the way
+     * {@code ControllerGtnhGuiBridge} is dropped into a vanilla package: Forge ships its jar signed,
+     * and the JVM refuses to load an unsigned class into a package that already holds signed ones.
+     * That is a hard failure at class load, not something to fall back from -- it was observed as a
+     * crash before this comment existed.
+     *
+     * <p>
+     * The names below were read out of the shipped class file rather than guessed. {@code top} and
+     * {@code listWidth} are deliberately absent: those two are remapped inside the jar, so naming
+     * them would work in development and fail for players.
+     */
+    private static final Field FORGE_LEFT = forgeField("left");
+
+    private static final Field FORGE_BOTTOM = forgeField("bottom");
+
+    private static final Field FORGE_SLOT_HEIGHT = forgeField("slotHeight");
+
+    private static final Method FORGE_GET_SIZE = forgeMethod("getSize");
+
+    private static final Method FORGE_ELEMENT_CLICKED = forgeMethod("elementClicked", int.class, boolean.class);
+
+    private static Field forgeField(String name) {
+        try {
+            Field field = GuiScrollingList.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (Exception absent) {
+            return null; // a Forge laid out differently: this list kind is skipped, nothing else breaks
+        }
+    }
+
+    private static Method forgeMethod(String name, Class<?>... parameters) {
+        try {
+            Method method = GuiScrollingList.class.getDeclaredMethod(name, parameters);
+            method.setAccessible(true);
+            return method;
+        } catch (Exception absent) {
+            return null;
+        }
+    }
+
+    /** Whether Forge's list internals could be resolved here. False disables that support alone. */
+    public static boolean forgeListsReadable() {
+        return FORGE_LEFT != null && FORGE_BOTTOM != null
+            && FORGE_SLOT_HEIGHT != null
+            && FORGE_GET_SIZE != null
+            && FORGE_ELEMENT_CLICKED != null;
+    }
+
+    public static int forgeLeft(GuiScrollingList list) {
+        return forgeInt(FORGE_LEFT, list);
+    }
+
+    public static int forgeBottom(GuiScrollingList list) {
+        return forgeInt(FORGE_BOTTOM, list);
+    }
+
+    public static int forgeSlotHeight(GuiScrollingList list) {
+        return forgeInt(FORGE_SLOT_HEIGHT, list);
+    }
+
+    private static int forgeInt(Field field, GuiScrollingList list) {
+        try {
+            return field.getInt(list);
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    /** How many entries a Forge list holds, including the ones scrolled out of view. */
+    public static int forgeEntryCount(GuiScrollingList list) {
+        try {
+            return (Integer) FORGE_GET_SIZE.invoke(list);
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * Top edge of one entry, or {@code -1} when it is scrolled out of view.
+     *
+     * <p>
+     * Worked out by bisection through the list's own public coordinate-to-entry function, because the
+     * two fields that function is built on are the remapped ones. The search stops at the list's
+     * bottom edge: above it the function answers -1, and below it it answers -1 again, so a search
+     * crossing that boundary would not be searching anything monotonic.
+     */
+    public static int forgeEntryTop(GuiScrollingList list, int index, int probeX) {
+        int low = 0;
+        int high = forgeBottom(list);
+        while (low < high) {
+            int mid = (low + high) / 2;
+            if (list.func_27256_c(probeX, mid) < index) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        return list.func_27256_c(probeX, low) == index ? low : -1;
+    }
+
+    /**
+     * Right edge of the entries, found by asking the same function where it stops accepting a point.
+     *
+     * <p>
+     * {@code listWidth} is the other remapped field, and the edge it describes is what the highlight
+     * has to line up with anyway.
+     */
+    public static int forgeEntryRight(GuiScrollingList list, int probeY, int left) {
+        int low = left;
+        int high = left + 1024;
+        while (low < high) {
+            int mid = (low + high + 1) / 2;
+            if (list.func_27256_c(mid, probeY) >= 0) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return low;
+    }
+
+    /** Selects the entry a Forge list reports under a point, and optionally opens it as well. */
+    public static void forgeActivate(GuiScrollingList list, int guiX, int guiY, boolean open) {
+        int index = list.func_27256_c(guiX, guiY);
+        if (index < 0) {
+            return; // blank space is not an entry
+        }
+        forgeElementClicked(list, index, false);
+        if (open) {
+            forgeElementClicked(list, index, true);
+        }
+    }
+
+    private static void forgeElementClicked(GuiScrollingList list, int index, boolean doubleClick) {
+        try {
+            FORGE_ELEMENT_CLICKED.invoke(list, index, doubleClick);
+        } catch (Exception ignored) {
+            // A list that refuses the call simply does not respond; the pointer still works.
+        }
     }
 
     /** How many entries a list holds, including the ones scrolled out of view. */
