@@ -89,21 +89,37 @@ public final class GameKeyInjector implements ButtonGate.Sink {
      */
     private void reassertHeld() {
         for (int i = 0; i < SLOT_COUNT; i++) {
-            if (!gate.isApplied(i)) {
-                continue;
-            }
             KeyBinding kb = bindings[i];
-            if (kb == null) {
+            if (!shouldReassert(kb, gate.isApplied(i))) {
                 continue;
             }
             int code = kb.getKeyCode();
-            if (code != 0 && !kb.getIsKeyPressed()) {
-                KeyBindingAccess.applyPressed(kb, true);
-                if (logInjections) {
-                    logInjection(i, true, code, true);
-                }
+            KeyBindingAccess.applyPressed(kb, true);
+            if (logInjections) {
+                logInjection(i, true, code, true);
             }
         }
+    }
+
+    /**
+     * Whether {@link #reassertHeld()} should write this binding down again: the gate is still
+     * holding the slot, the binding exists, the player has bound it to a key, and the player is
+     * not already holding that key themselves.
+     *
+     * <p>
+     * The last clause is what keeps the keyboard and the pad from fighting: {@code KeyBinding} is
+     * shared state, so re-pressing a key the player is physically holding would read to them as a
+     * release.
+     *
+     * @param kb               the binding for the slot, possibly {@code null}
+     * @param heldByController whether the gate is still applying this slot
+     */
+    static boolean shouldReassert(KeyBinding kb, boolean heldByController) {
+        if (!heldByController || kb == null) {
+            return false;
+        }
+        int code = kb.getKeyCode();
+        return code != 0 && !kb.getIsKeyPressed();
     }
 
     public void setInventorySuppressed(boolean suppressed) {
