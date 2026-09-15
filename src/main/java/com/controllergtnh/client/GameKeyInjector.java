@@ -27,7 +27,7 @@ import com.controllergtnh.triton.TritonProtocol;
  * <pre>
  *   left stick      walk / strafe        (Y negated: SDL reports stick Y down-positive)
  *   A               jump                 B  (unassigned; B used to sneak)
- *   X / R1          use / place          R2 / L1  attack (R2 by trigger travel)
+ *   X / R1          use / place          R2       attack (by trigger travel)
  *   L2              sneak                Y  inventory, opens and closes
  *   L3 or outer ring  sprint             Menu  pause menu (handled outside this class)
  * </pre>
@@ -129,11 +129,11 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         }
 
         // Layout requested after the first hands-on session (docs/CONTROLS.md):
-        // R2 / L1 -> attack, X / R1 -> use, L2 -> sneak, Y -> inventory
+        // R2 -> attack, X / R1 -> use, L2 -> sneak, Y -> inventory
         // Triggers are analogue and only act when pulled past the threshold, which keeps a resting
         // finger from firing a tool. B and View are deliberately unassigned now: both were reported
         // as still bound after the layout change, and "unbound" has to mean unbound.
-        boolean attack = allowMovement && (held(s, TritonProtocol.BTN_L1) || s.triggerRight > TRIGGER_PRESS);
+        boolean attack = allowMovement && s.triggerRight > TRIGGER_PRESS;
         boolean use = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1));
         boolean sneak = allowMovement && s.triggerLeft > TRIGGER_PRESS;
 
