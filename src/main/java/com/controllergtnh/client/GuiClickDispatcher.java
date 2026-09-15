@@ -50,7 +50,14 @@ final class GuiClickDispatcher {
     private final CreativeScreenAdapter creative = new CreativeScreenAdapter();
 
     void handleClick(GuiScreen gui, ControllerState s, GuiCursor cursor, UiNode focusedNode) {
-        long now = Minecraft.getSystemTime();
+        handleClick(gui, s, cursor, focusedNode, Minecraft.getSystemTime());
+    }
+
+    /**
+     * The click handler with the clock passed in. Tests drive this overload: reading the real clock
+     * goes through LWJGL, which a headless test cannot load.
+     */
+    void handleClick(GuiScreen gui, ControllerState s, GuiCursor cursor, UiNode focusedNode, long now) {
         boolean left = leftButtonDown(s);
         boolean right = (s.buttons & TritonProtocol.BTN_X) != 0;
 
@@ -172,6 +179,20 @@ final class GuiClickDispatcher {
             ControllerGtnhGuiBridge.key(gui, CHAR_ESCAPE, Keyboard.KEY_ESCAPE);
         }
         escapeWasDown = down;
+    }
+
+    /**
+     * Remembers which buttons are down without acting on them. A screen that owns the pad must not
+     * leave a press unrecorded: the next screen would read the still-held button as a fresh press
+     * and act on it, which is how holding B to leave one screen backed out of the next one too.
+     */
+    void trackOnly(ControllerState s) {
+        clickWasDown = leftButtonDown(s);
+        rightWasDown = (s.buttons & TritonProtocol.BTN_X) != 0;
+        escapeWasDown = (s.buttons & TritonProtocol.BTN_B) != 0;
+        scrollUpWasDown = (s.buttons & TritonProtocol.BTN_DPAD_UP) != 0;
+        scrollDownWasDown = (s.buttons & TritonProtocol.BTN_DPAD_DOWN) != 0;
+        heldButton = -1;
     }
 
     void clear() {

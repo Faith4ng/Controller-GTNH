@@ -3,25 +3,27 @@ package com.controllergtnh.client.menu;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 
-/** A focusable layout control that renders one physical controller input icon. */
+/** A non-focusable layout icon that renders one physical controller input. */
 public final class LayoutIconButton extends GuiButton {
 
     private final PhysicalButton button;
     private final boolean missingMapping;
     private int rawButtons;
 
-    public LayoutIconButton(int id, LayoutGeometry.Hit hit, boolean missingMapping) {
+    public LayoutIconButton(int id, LayoutGeometry.Hit hit, boolean missingMapping, int panelX, int panelY) {
         super(
             id,
-            hit.x * LayoutGeometry.SCALE,
-            hit.y * LayoutGeometry.SCALE,
+            panelX + hit.x * LayoutGeometry.SCALE,
+            panelY + hit.y * LayoutGeometry.SCALE,
             hit.w * LayoutGeometry.SCALE,
             hit.h * LayoutGeometry.SCALE,
             "");
         this.button = hit.button;
         this.missingMapping = missingMapping;
         this.visible = true;
-        this.enabled = true;
+        // The icon is display, not a control. GuiFocusController only collects visible && enabled
+        // GuiButtons, so layout icons cannot receive focus or an A activation.
+        this.enabled = false;
     }
 
     /** Supplies the newest raw button bitmap used by the visual state only. */
@@ -39,11 +41,11 @@ public final class LayoutIconButton extends GuiButton {
         if (!visible) {
             return;
         }
-        boolean hovered = enabled && contains(mouseX, mouseY);
+        boolean hovered = contains(mouseX, mouseY);
         boolean pressed = (rawButtons & button.bit) != 0;
         MenuAtlas.State state = pressed ? MenuAtlas.State.ACTIVE
             : (hovered ? MenuAtlas.State.HOVERED : MenuAtlas.State.NORMAL);
-        MenuAtlas.drawIcon(button, state, xPosition, yPosition);
+        MenuAtlas.drawIcon(button, state, xPosition, yPosition, width, height);
         if (missingMapping) {
             MenuAtlas.drawMissingMappingMark(xPosition + width - 4, yPosition);
         }

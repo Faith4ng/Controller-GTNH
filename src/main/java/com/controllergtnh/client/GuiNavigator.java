@@ -140,6 +140,18 @@ public final class GuiNavigator {
         pointer.clearPushedFocus();
     }
 
+    /**
+     * Keeps the gesture state in step with the pad without letting any of it act, for a screen that
+     * drives the controller itself. Used instead of {@link #reset()} while such a screen is open.
+     */
+    public void trackOnly(ControllerState s) {
+        clicks.trackOnly(s);
+        pointer.onReset();
+        clearHighlightState();
+        pointer.forgetCursor();
+        pointer.setArrowHidden(false);
+    }
+
     /** Forget the gesture and any held button, e.g. when the GUI closes or the pad disconnects. */
     public void reset() {
         screen = null;

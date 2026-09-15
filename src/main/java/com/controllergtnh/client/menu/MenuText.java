@@ -10,6 +10,7 @@ final class MenuText {
     static final String BACK = "Back";
     static final String LAYOUT_TITLE = "Controller Layout";
     static final String LAYOUT_DESCRIPTION = "Press controller buttons to test live input.";
+    static final String LAYOUT_EXIT_HINT = "Hold B 3s to go back";
     static final String MAPPED = "Mapped";
     static final String UNUSED = "Unused";
 

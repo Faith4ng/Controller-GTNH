@@ -136,8 +136,24 @@ public final class ControllerInputHandler {
         // Before sampling, not after: closing a screen must not queue an inventory press, because
         // the isPressed() loop that opens the inventory runs later in this same tick, and a queued
         // press cannot be recalled once it is there.
-        applyInventoryToggle(mc, s, guiOpen);
-        keys.setInventorySuppressed(suppressInventory || capturesRaw);
+        applyInventoryToggle(mc, s, guiOpen, capturesRaw);
+        if (capturesRaw) {
+            // A screen declaring capturesRawInput() owns the controller exclusively while it is open:
+            // no GUI navigation, menu/inventory toggles, hotbar steps, haptics, or game keys may leak
+            // through. Sample an empty state once to release anything held before this screen opened.
+            // Track gesture edges rather than clearing them during exclusive screens; otherwise a button
+            // used there is read as a fresh press by the next screen while it is still held.
+            applyMenuToggle(mc, s, guiOpen, true);
+            keys.setInventorySuppressed(true);
+            keys.logInjections = settings.logDiagnostics;
+            keys.sample(ControllerState.EMPTY, settings, false);
+            keys.commit();
+            look.reset();
+            guiNav.trackOnly(s);
+            diagnostics.maybeLogDiagnostics(s, backend, settings.logDiagnostics);
+            return;
+        }
+        keys.setInventorySuppressed(suppressInventory);
         keys.logInjections = settings.logDiagnostics;
         keys.sample(s, settings, !guiOpen);
         keys.commit();
@@ -160,7 +176,7 @@ public final class ControllerInputHandler {
             // In the world the camera is driven from onRenderTick instead, because twenty ticks a
             // second is a visibly steppy camera while the mouse runs at frame rate.
         }
-        applyMenuToggle(mc, s, guiOpen);
+        applyMenuToggle(mc, s, guiOpen, false);
         applyHotbarStep(mc, s, guiOpen);
         diagnostics.maybeLogDiagnostics(s, backend, settings.logDiagnostics);
     }
@@ -340,12 +356,13 @@ public final class ControllerInputHandler {
      * vanilla key binding behind it, so it goes straight to {@code displayGuiScreen}; the
      * D-pad cursor and list scrolling need synthesised key events and are not here yet.
      */
-    private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
+    private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen, boolean captured) {
         boolean menu = (s.buttons & TritonProtocol.BTN_RIGHT_SMALL) != 0;
-        if (menu == menuWasDown) {
+        boolean changed = menu != menuWasDown;
+        menuWasDown = menu;
+        if (!changed || captured) {
             return;
         }
-        menuWasDown = menu;
         if (!menu) {
             return;
         }
@@ -407,9 +424,17 @@ public final class ControllerInputHandler {
      * With a screen open it is not, because GuiContainer only closes on a real {@code keyTyped}
      * event, so the close has to be requested explicitly.
      */
-    private void applyInventoryToggle(Minecraft mc, ControllerState s, boolean guiOpen) {
+    private void applyInventoryToggle(Minecraft mc, ControllerState s, boolean guiOpen, boolean captured) {
         boolean down = (s.buttons & TritonProtocol.BTN_Y) != 0;
-        if (down && !inventoryWasDown && guiOpen) {
+        boolean pressed = down && !inventoryWasDown;
+        inventoryWasDown = down;
+        if (!down) {
+            suppressInventory = false;
+        }
+        if (captured) {
+            return;
+        }
+        if (pressed && guiOpen) {
             // Minecraft reopens the inventory from the isPressed() poll in this very tick, so the
             // key has to stop reading as held before the screen goes away. Otherwise the close is
             // undone immediately and the button appears to only ever open inventories.
@@ -419,9 +444,5 @@ public final class ControllerInputHandler {
                 mc.thePlayer.closeScreen();
             }
         }
-        if (!down) {
-            suppressInventory = false;
-        }
-        inventoryWasDown = down;
     }
 }

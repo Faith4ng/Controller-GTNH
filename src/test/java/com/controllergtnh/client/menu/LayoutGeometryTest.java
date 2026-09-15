@@ -53,6 +53,12 @@ public class LayoutGeometryTest {
                 assertFalse(button.panelVisible);
             }
         }
-        assertEquals("one hit per panel-visible enum", 24, LayoutGeometry.HITS.length);
+        int panelVisibleCount = 0;
+        for (PhysicalButton button : PhysicalButton.values()) {
+            if (button.panelVisible) {
+                panelVisibleCount++;
+            }
+        }
+        assertEquals("one hit per panel-visible enum", panelVisibleCount, LayoutGeometry.HITS.length);
     }
 }
