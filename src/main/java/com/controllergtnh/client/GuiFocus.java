@@ -86,6 +86,26 @@ public final class GuiFocus {
      * @return the target to move to, or null when nothing lies that way
      */
     public static Target next(List<Target> targets, float fromX, float fromY, int direction) {
+        float fromWidth = 0f;
+        for (int i = 0; i < targets.size(); i++) {
+            Target t = targets.get(i);
+            if (Math.abs(t.centreX() - fromX) < 0.001f && Math.abs(t.centreY() - fromY) < 0.001f) {
+                fromWidth = t.width;
+                break;
+            }
+        }
+        return next(targets, fromX, fromY, fromWidth, direction);
+    }
+
+    /**
+     * The target a directional press should move to, with the focused rectangle's width supplied.
+     *
+     * <p>
+     * Supplying the width makes vertical movement prefer targets whose horizontal bounds overlap the
+     * focused rectangle. The four-argument overload infers it when the source is still in the list;
+     * callers which retain the focused rectangle separately should use this overload.
+     */
+    public static Target next(List<Target> targets, float fromX, float fromY, float fromWidth, int direction) {
         boolean vertical = direction == UP || direction == DOWN;
         if (vertical) {
             // Up and down move between rows, and a row is what matters -- not which target is nearest.
@@ -96,11 +116,25 @@ public final class GuiFocus {
             // Rows have to be genuinely apart, though. Without the gap below, a button barely above us
             // and far to the side counts as "the row above", and pressing up teleports across the
             // screen instead of moving to the button overhead.
+            float sourceLeft = fromX - Math.abs(fromWidth) / 2f;
+            float sourceRight = fromX + Math.abs(fromWidth) / 2f;
+            boolean hasOverlappingCandidate = false;
+            for (int i = 0; i < targets.size(); i++) {
+                Target t = targets.get(i);
+                if (forward(t, fromX, fromY, direction) >= MIN_ROW_GAP
+                    && overlapsHorizontally(t, sourceLeft, sourceRight)) {
+                    hasOverlappingCandidate = true;
+                    break;
+                }
+            }
+
             float nearestForward = Float.MAX_VALUE;
             for (int i = 0; i < targets.size(); i++) {
                 Target t = targets.get(i);
                 float forward = forward(t, fromX, fromY, direction);
-                if (forward >= MIN_ROW_GAP && forward < nearestForward) {
+                if (forward >= MIN_ROW_GAP
+                    && (!hasOverlappingCandidate || overlapsHorizontally(t, sourceLeft, sourceRight))
+                    && forward < nearestForward) {
                     nearestForward = forward;
                 }
             }
@@ -114,7 +148,8 @@ public final class GuiFocus {
             for (int i = 0; i < targets.size(); i++) {
                 Target t = targets.get(i);
                 float forward = forward(t, fromX, fromY, direction);
-                if (forward < MIN_ROW_GAP || forward > nearestForward + VERTICAL_LAYER_SLACK) {
+                if (forward < MIN_ROW_GAP || forward > nearestForward + VERTICAL_LAYER_SLACK
+                    || (hasOverlappingCandidate && !overlapsHorizontally(t, sourceLeft, sourceRight))) {
                     continue;
                 }
                 float sideways = Math.abs(sideways(t, fromX, fromY, direction));
@@ -178,6 +213,11 @@ public final class GuiFocus {
             }
         }
         return best;
+    }
+
+    /** Whether a target occupies any of the focused rectangle's horizontal span. */
+    private static boolean overlapsHorizontally(Target t, float sourceLeft, float sourceRight) {
+        return t.x <= sourceRight && t.x + t.width >= sourceLeft;
     }
 
     /** Distance to the target along the pressed direction; negative means it lies behind us. */

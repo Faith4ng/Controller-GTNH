@@ -114,7 +114,7 @@
 | **E6 `0x44` 触觉窗口** | `--rumble-at` 工具已就位，实验未跑 |
 | **E7 JNA 隔离** | **CLOSED**：隔离 hid4java、共享游戏侧 JNA；`TransportPolicy` + 6 项测试已固化 |
 | mod 主体 | `src/` 下 **46 个 `.java`**；协议层、嵌套传输、按键闸门、视角手势、GUI 指针与焦点导航、配置界面及 3 个 `net.minecraft.*` 桥接类已落地 |
-| 构建与测试 | `./gradlew check` **BUILD SUCCESSFUL**；`./gradlew test` **121 个单元测试全过**（11 个测试类，0 fail / 0 skip） |
+| 构建与测试 | `./gradlew check` **BUILD SUCCESSFUL**；`./gradlew test` **131 个单元测试全过**（11 个测试类，0 fail / 0 skip） |
 | 发布产物 | 主 jar `build/libs/controllergtnh-<version>.jar`；`META-INF/controllergtnh/` 下 transport jar、hid4java、JNA 布局完整，`shadow/com/sun/jna` 计数为 0 |
 
 ---
@@ -319,9 +319,9 @@ universal jar（`META-INF/FORGE.SF` / `FORGE.DSA`），而 vanilla `minecraft.ja
 
 | 成员 | 产物里的名字 | 怎么用 |
 |---|---|---|
-| `left` / `bottom` / `slotHeight` | 稳定 | 反射读 |
-| `getSize()` / `elementClicked(int, boolean)` | 稳定 | 反射调 |
-| `top` / `listWidth` | **被重映射成 `field_*`** | 用不了——条目顶边改由 public 的 `func_27256_c` 二分反推，右边界用它探测 |
+| `left` / `bottom` / `slotHeight` / `scrollDistance` / `applyScrollLimits()` / `getSize()` / `elementClicked(int, boolean)` | 原名 | 反射读 / 调 |
+| `top` | 原名（javap 复核产物：`protected final int top;`） | 二分搜索的**上界**，见 §二十四 |
+| `listWidth` | 原名，但不用它 | 条目右边界由 `func_27256_c` 探测，行距改了也不会跟着错 |
 
 `func_27256_c` 本身是 public，所以条目几何全部由它推导，Forge 改行距也不会跟着错。
 
@@ -352,3 +352,32 @@ GuiContainerCreative$ContainerCreative.func_148329_a:(F)V   ← scrollTo
 linux-arm64），两条基线都能跑，代价只是 jar 大 2.9 MB。
 
 **2026-09-15 构建验证**：`./gradlew check` green，105 个单元测试全过；E4 冒烟使用当前 `build/libs/controllergtnh-0.4.3.jar` 复跑 **PASS**。
+
+## 二十四、滑条步长、音量滑条识别、Forge 列表行的可见性（2026-09-15）
+
+**滑条一次走"滑条自己的最小步长"，不是行程的固定比例。** 原来固定 0.05（5% 行程），在 FOV 上
+等于一次 4 度。最小步长不在公开 API 里（`Options.valueStep` 是 private），所以**实测**：拿
+`Options.denormalizeValue` 问"多走这一点会得到什么值"，从最小的试探比例往上找第一个让值改变的
+比例，那就是一步——各向异性过滤那种"向上取 2 的幂"的特殊吸附因此自动跟上。没有 step 的连续项
+（GAMMA、灵敏度等）与音量滑条取 1%（屏幕显示就是整数百分比）；Forge 配置滑条按它自己显示的小数
+位（`showDecimal` / `precision` 是 public）。合成点击的像素取整从截断改成 `Math.round`：150px
+滑条上 1 像素的截断差与"走一格"同量级，会把整格吃掉。
+
+**单击 = 1 格，按住加速。** `GuiNavigator` 记同一方向连续按了几次，步长从 1 格涨到最多 8 格；
+方向变化、松手、白框离开滑条都会从头开始。推到两端后仍然把方向让出去，否则最外侧那个滑条
+会把白框永久困住。
+
+**音量滑条不再靠 `getEnclosingClass()` 识别。** 那是 class 文件的 `InnerClasses` 属性，运行时
+重写过类的环境不保证成立（实测症状：Music & Sound Options 的滑条完全调不动）。改用可靠事实：
+当前屏幕是 `GuiScreenOptionsSounds`，且按钮 id 等于某个 `SoundCategory.getCategoryId()`——那个
+屏幕就是这么构造滑条的。
+
+**Forge 列表的行几何要算出来，不能靠 `func_27256_c` 二分。** 两个坑会叠在一起。其一：那条函数
+不认列表自己的上边界，任何落在首行之上的 y 都会回一个行号，于是滚岀上边的行被当成"可见"——
+`buildTargets` 在列表上方造出白框（白框跑出列表），向上滚动被拒（"上面那行已经可见"），而向下
+不受影响，因为二分止于 `bottom`。其二：二分一旦夹到 `[top, bottom]`，返回的就不再是这一行真正的
+顶边；白框被压到列表上沿后**中心落进了下一行的 band**，`func_27256_c(focusX, focusY)` 于是报出
+下一行 —— 推上时测的是白框画着的那一行（"可见"），既拒结滚动又没有可去的行，按键完全没反应。
+所以行顶边按列表自己的数字算（`top + headerPadding + index*slotHeight - (int)scrollDistance + 4`，
+即 `func_27256_c` 的逆），可见性判据统一为**格子的中点在列表上下沿之间**（和 vanilla 列表分支
+同一条规则）：边缘被切掉一半的行不是可以指的东西，越过它的那一行才是下一次按键要滚出来的。

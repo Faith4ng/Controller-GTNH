@@ -40,6 +40,8 @@ RenderTickEvent.END  ──┤
    ├─ LookControl.update() → Entity.setAngles(yaw, pitch)
    ├─ GuiNavigator.update()/updatePointer() → GuiCursor + GuiFocus
    │      → Mouse.setCursorPosition() + 同包桥接类直调 GuiScreen
+   │      → 列表边缘滚动（GuiSlot.scrollBy / Forge scrollDistance）
+   │      → 滑条左右调值（合成 mousePressed）
    └─ applyHaptics() → TritonBackend.setHaptics() → output 报告（40ms 重发）
 ```
 
@@ -94,7 +96,7 @@ src/main/java/net/minecraft/client/gui/
 
 ## 5. 测试
 
-`src/test/java` 下 **11 个测试类、121 个 `@Test`**，全部为纯 JVM 单元测试（不启 MC、不需硬件）：
+`src/test/java` 下 **11 个测试类、131 个 `@Test`**，全部为纯 JVM 单元测试（不启 MC、不需硬件）：
 
 | 测试类 | 覆盖 |
 |---|---|
@@ -105,7 +107,8 @@ src/main/java/net/minecraft/client/gui/
 | `TransportPolicyTest` | 委托策略与 JNA 版本地板 |
 | `ButtonGateTest` | 单 tick 内的 tap、释放延迟、静默自动释放 |
 | `LookControlTest` | 触控板/摇杆切换、首帧播种、噪声过滤、灵敏度曲线 |
-| `GuiCursorTest` / `GuiFocusTest` | 指针数学与坐标互转、焦点矩形规则 |
+| `GuiCursorTest` / `GuiFocusTest` | 指针数学与坐标互转、焦点矩形规则（含容器内垂直重叠、最上面控件、按压抑制） |
+| `ControllerGtnhGuiBridgeTest` | 列表条目点击派发（扩展列表一次 press/release、纯 `GuiSlot` 的双击语义）、滑条**最小步长实测**（FOV 1 度、帧率 10、连续项 1%）、Forge 列表行可见性边界 |
 | `DevSignalBackendTest` | 脚本后端的生命周期与全释放 |
 
 集成层（人工清单）见 `docs/MANUAL-TEST.md`。

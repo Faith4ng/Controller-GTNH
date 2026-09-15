@@ -60,6 +60,104 @@ public class GuiFocusTest {
         }
     }
 
+    /** The vertical algorithm used before overlap with the focused rectangle was considered. */
+    private static Target oldVerticalChoice(List<Target> targets, Target from, int direction) {
+        float nearestForward = Float.MAX_VALUE;
+        for (int i = 0; i < targets.size(); i++) {
+            Target target = targets.get(i);
+            float forward = direction == GuiFocus.UP ? from.centreY() - target.centreY()
+                : target.centreY() - from.centreY();
+            if (forward >= 12f && forward < nearestForward) {
+                nearestForward = forward;
+            }
+        }
+
+        Target best = null;
+        float bestForward = Float.MAX_VALUE;
+        float bestScore = Float.MAX_VALUE;
+        for (int i = 0; i < targets.size(); i++) {
+            Target target = targets.get(i);
+            float forward = direction == GuiFocus.UP ? from.centreY() - target.centreY()
+                : target.centreY() - from.centreY();
+            if (forward < 12f || forward > nearestForward + 22f) {
+                continue;
+            }
+            float score = forward * 2f + Math.abs(target.centreX() - from.centreX());
+            if (score < bestScore || (score == bestScore && forward < bestForward)) {
+                best = target;
+                bestForward = forward;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    @Test
+    public void workbenchOutputMovesDownToTheClosestBackpackSlot() {
+        List<Target> targets = new ArrayList<Target>();
+        Target output = new Target(124f, 35f, 16f, 16f, "output");
+        targets.add(output);
+
+        Target craftingBottomRight = null;
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                Target input = new Target(30f + 18f * column, 17f + 18f * row, 16f, 16f, "crafting input");
+                targets.add(input);
+                if (row == 2 && column == 2) {
+                    craftingBottomRight = input;
+                }
+            }
+        }
+
+        Target closestBackpackSlot = null;
+        for (int column = 0; column < 9; column++) {
+            Target slot = new Target(8f + 18f * column, 84f, 16f, 16f, "backpack column " + (column + 1));
+            targets.add(slot);
+            if (column == 6) {
+                closestBackpackSlot = slot;
+            }
+        }
+
+        Target oldChoice = oldVerticalChoice(targets, output, GuiFocus.DOWN);
+        assertSame(
+            "the old nearest-layer window chose the crafting grid's bottom-right slot",
+            craftingBottomRight,
+            oldChoice);
+        assertTrue("the old rule did not reach the closest backpack slot", oldChoice != closestBackpackSlot);
+        assertSame(
+            "down from the workbench output goes to the horizontally overlapping backpack slot",
+            closestBackpackSlot,
+            GuiFocus.next(targets, output.centreX(), output.centreY(), output.width, GuiFocus.DOWN));
+    }
+
+    @Test
+    public void furnaceOutputMovesDownToTheClosestBackpackSlot() {
+        List<Target> targets = new ArrayList<Target>();
+        Target input = new Target(56f, 17f, 16f, 16f, "input");
+        Target fuel = new Target(56f, 53f, 16f, 16f, "fuel");
+        Target output = new Target(116f, 35f, 16f, 16f, "output");
+        targets.add(input);
+        targets.add(fuel);
+        targets.add(output);
+
+        Target closestBackpackSlot = null;
+        for (int column = 0; column < 9; column++) {
+            Target slot = new Target(8f + 18f * column, 84f, 16f, 16f, "backpack column " + (column + 1));
+            targets.add(slot);
+            if (column == 6) {
+                closestBackpackSlot = slot;
+            }
+        }
+
+        Target oldChoice = oldVerticalChoice(targets, output, GuiFocus.DOWN);
+        assertSame("the old nearest-layer window chose the fuel slot", fuel, oldChoice);
+        assertTrue("the old rule did not reach the closest backpack slot", oldChoice != closestBackpackSlot);
+        assertSame(
+            "down from the furnace output goes to the horizontally overlapping backpack slot",
+            closestBackpackSlot,
+            GuiFocus.next(targets, output.centreX(), output.centreY(), output.width, GuiFocus.DOWN));
+    }
+
     @Test
     public void aNudgeRightPicksTheNextThingOver() {
         List<Target> row = rowOfThree();

@@ -18,7 +18,7 @@
 ### 探针当前能力（`experiments/triton-probe/`）
 
 - `./build.sh run` → **`--selftest` 34 项全过**（含 54B Full MTU 的四元数偏移回归）
-- `./gradlew check` → **BUILD SUCCESSFUL**；121 个单元测试全过（11 个测试类）
+- `./gradlew check` → **BUILD SUCCESSFUL**；131 个单元测试全过（11 个测试类）
 - `--list` / `--probe-ms` / 多集合**试探选流**（哪个集合能出 `0x42` 就选它）
 - 新统计：`read lengths` 直方图、`coalesced-splits`、`seq framing`（`+1/dup/jump`）、`unknown reports`
 - `--rumble-demo`：5×2s 序列分辨低频/高频对应哪个物理马达

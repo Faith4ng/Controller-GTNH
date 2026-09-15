@@ -197,6 +197,22 @@ public final class GuiNavigator {
                 if (centreY < list.top || centreY > list.bottom) {
                     continue; // scrolled out of view: there is nothing on screen to point at
                 }
+                listEntryButtons.clear();
+                if (ControllerGtnhGuiBridge.addEntryButtons(list, i, listEntryButtons)) {
+                    for (int b = 0; b < listEntryButtons.size(); b++) {
+                        GuiButton button = listEntryButtons.get(b);
+                        // Keep the list as owner: these private entry buttons are clicked through the
+                        // GuiListExtended dispatch path, not through GuiScreen.buttonList.
+                        targets.add(
+                            new GuiFocus.Target(button.xPosition, button.yPosition, button.width, button.height, list));
+                    }
+                    continue;
+                }
+                if (ControllerGtnhGuiBridge.entryButtonsBroken() && !reportedEntryButtonsUnavailable) {
+                    reportedEntryButtonsUnavailable = true;
+                    com.controllergtnh.proxy.CommonProxy.log
+                        .warn("List-entry controls could not be read; controller focus will use whole rows instead.");
+                }
                 int targetLeft = ControllerGtnhGuiBridge.entryTargetLeft(list, i);
                 int targetWidth = ControllerGtnhGuiBridge.entryTargetWidth(list, i);
                 int targetHeight = ControllerGtnhGuiBridge.entryTargetHeight(list, i);
@@ -217,7 +233,7 @@ public final class GuiNavigator {
                 int height = ControllerGtnhGuiBridge.forgeSlotHeight(list);
                 int right = left;
                 for (int i = 0; i < count; i++) {
-                    int entryTop = ControllerGtnhGuiBridge.forgeEntryTop(list, i, left + 1);
+                    int entryTop = ControllerGtnhGuiBridge.forgeEntryTop(list, i);
                     if (entryTop < 0) {
                         continue; // scrolled out of view: there is nothing on screen to point at
                     }
@@ -303,6 +319,7 @@ public final class GuiNavigator {
         if (direction < 0) {
             lastFocusDirection = -1;
             focusRepeatCountdown = 0;
+            forgetSliderHold();
             return;
         }
         if (direction != lastFocusDirection) {
@@ -317,9 +334,50 @@ public final class GuiNavigator {
         }
     }
 
+    /**
+     * How many of the slider's own units one press moves.
+     *
+     * <p>
+     * A single press must move the smallest step the slider has, or a long range takes a hundred
+     * presses to cross; a held direction has to leave that step behind, so the step grows with the
+     * number of presses already spent on the same direction.
+     */
+    private static int sliderUnits(int presses) {
+        return Math.min(1 + presses / SLIDER_RAMP_PRESSES, SLIDER_RAMP_MAX_UNITS);
+    }
+
+    /** Letting go, or moving off the slider, starts the next hold from the minimum step again. */
+    private void forgetSliderHold() {
+        sliderAdjustDirection = -1;
+        sliderAdjustOwner = null;
+        sliderAdjustPresses = 0;
+    }
+
     private void moveFocus(int direction, boolean wrap) {
+        // This precedes row wrapping so d-pad left/right adjusts the value just like either stick.
+        if (direction == GuiFocus.LEFT || direction == GuiFocus.RIGHT) {
+            int units = sliderUnits(
+                sliderAdjustDirection == direction && sliderAdjustOwner == focusOwner ? sliderAdjustPresses : 0);
+            if (ControllerGtnhGuiBridge.adjustSlider(
+                Minecraft.getMinecraft(),
+                focusOwner,
+                (int) focusX,
+                (int) focusY,
+                direction == GuiFocus.RIGHT ? units : -units)) {
+                sliderAdjustDirection = direction;
+                sliderAdjustOwner = focusOwner;
+                sliderAdjustPresses++;
+                return;
+            }
+            forgetSliderHold();
+        }
+        // A control below a list must not win merely because the next list row has not been made into
+        // a target yet. Only consume the direction when the list itself confirms that adjacent row.
+        if (!wrap && screen != null && scrollFocusedList(direction)) {
+            return;
+        }
         GuiFocus.Target next = wrap ? GuiFocus.alongRow(targets, focusX, focusY, direction)
-            : GuiFocus.next(targets, focusX, focusY, direction);
+            : GuiFocus.next(targets, focusX, focusY, focusWidth, direction);
         if (next != null) {
             adopt(next);
             return;
@@ -334,6 +392,69 @@ public final class GuiNavigator {
             ControllerGtnhCreativeScroll.scroll(screen, -1);
         } else if (direction == GuiFocus.DOWN) {
             ControllerGtnhCreativeScroll.scroll(screen, 1);
+        }
+    }
+
+    /**
+     * Scrolls only when the focused list has an adjacent logical row outside its viewport.
+     *
+     * <p>
+     * Rebuilding immediately matters because list targets carry screen geometry, not row identity.
+     * Selection then starts at the current row's post-scroll position, so the ordinary focus rule
+     * chooses the newly revealed adjacent row rather than a button beyond the list.
+     */
+    private boolean scrollFocusedList(int direction) {
+        if (direction != GuiFocus.UP && direction != GuiFocus.DOWN) {
+            return false;
+        }
+        int step = direction == GuiFocus.DOWN ? 1 : -1;
+        if (focusOwner instanceof GuiSlot) {
+            GuiSlot list = (GuiSlot) focusOwner;
+            int current = list.func_148124_c((int) focusX, (int) focusY);
+            int adjacent = current + step;
+            if (current < 0 || adjacent < 0 || adjacent >= ControllerGtnhGuiBridge.entryCount(list)) {
+                return false;
+            }
+            int adjacentY = ControllerGtnhGuiBridge.entryCentreY(list, adjacent);
+            boolean outside = direction == GuiFocus.DOWN ? adjacentY > list.bottom : adjacentY < list.top;
+            if (!outside) {
+                return false;
+            }
+            int wasScrolled = list.getAmountScrolled();
+            list.scrollBy(step * list.slotHeight);
+            if (list.getAmountScrolled() == wasScrolled) {
+                // Already at the end of the content: the press belongs to the ordinary rules, or it
+                // would be a direction that visibly does nothing at all.
+                return false;
+            }
+            buildTargets(screen);
+            selectAfterListScroll(ControllerGtnhGuiBridge.entryCentreY(list, current), direction);
+            return true;
+        }
+        if (focusOwner instanceof GuiScrollingList && ControllerGtnhGuiBridge.forgeListsReadable()) {
+            GuiScrollingList list = (GuiScrollingList) focusOwner;
+            int current = list.func_27256_c((int) focusX, (int) focusY);
+            int adjacent = current + step;
+            if (current < 0 || adjacent < 0 || adjacent >= ControllerGtnhGuiBridge.forgeEntryCount(list)) {
+                return false;
+            }
+            if (ControllerGtnhGuiBridge.forgeEntryTop(list, adjacent) >= 0
+                || !ControllerGtnhGuiBridge.forgeScrollByRow(list, step)) {
+                return false;
+            }
+            buildTargets(screen);
+            // Where the focused entry has just moved to, so the ordinary rules pick up the entry that
+            // scrolled into view rather than one beyond the list.
+            selectAfterListScroll(ControllerGtnhGuiBridge.forgeEntryCentreY(list, current), direction);
+            return true;
+        }
+        return false;
+    }
+
+    private void selectAfterListScroll(float currentY, int direction) {
+        GuiFocus.Target next = GuiFocus.next(targets, focusX, currentY, focusWidth, direction);
+        if (next != null) {
+            adopt(next);
         }
     }
 
@@ -679,6 +800,12 @@ public final class GuiNavigator {
     /** Everything the focus can land on in the current screen, rebuilt every tick. */
     private final List<GuiFocus.Target> targets = new ArrayList<GuiFocus.Target>();
 
+    /** Reused while reflecting controls out of list entries; allocating this per row would be per-tick churn. */
+    private final List<GuiButton> listEntryButtons = new ArrayList<GuiButton>();
+
+    /** Reflection denial is permanent, but useful to report only once. */
+    private boolean reportedEntryButtonsUnavailable;
+
     private boolean focusPlaced;
 
     private float focusX;
@@ -698,6 +825,15 @@ public final class GuiNavigator {
     private int focusRepeatCountdown;
 
     private int lastFocusDirection = -1;
+
+    /** How many of a slider's own steps one press moves, and how long a direction has been held for. */
+    private static final int SLIDER_RAMP_PRESSES = 2;
+    private static final int SLIDER_RAMP_MAX_UNITS = 8;
+
+    /** Which way the focus's slider was last nudged, for which slider, and for how many presses. */
+    private int sliderAdjustDirection = -1;
+    private Object sliderAdjustOwner;
+    private int sliderAdjustPresses;
 
     /** The rectangle of whatever is currently pulling the cursor, for the highlight. */
     private float snapLeft;
