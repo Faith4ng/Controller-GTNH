@@ -10,7 +10,7 @@
 | R4 | **jInput 看不到 XInput-only 设备**（Steam Input 虚拟手柄、Xbox 手柄本体都可能枚举为空） | 中-高 | 中 | E3 裁决；**已不致命**：Xbox 手柄改走 FFM 直调 `xinput1_4.dll`，不把宝押在 JInput 上 | 待 E3（**未开始**，环境已就绪） |
 | R5 | 双输入冲突：SC26 同时以 lizard 键鼠/虚拟手柄 + 我们的 vendor backend 进入 MC | 中 | 高（若 R1 判共存） | E1 已证共存；`ConflictGuard` 未实现，当前不再需要该组件 | 不再阻塞；防冲突组件未实现 |
 | R6 | hid4java 携带的 JNA 5.x 与 GTNH 大包内其他 mod 的 JNA 冲突 / 类加载器问题 | 中 | 中 | `TransportPolicy` 隔离 hid4java，并按父加载器是否已有 JNA 决定共享或隔离 JNA | **已闭环**：E7 结论由 `TransportPolicy` 固化（`docs/DECISIONS.md` §十八） |
-| R7 | 基线分裂：vanilla 1.7.10 = Java 8 + LWJGL2，GTNH = Java 25 + LWJGL3 | 中 | 高 | 一个主 jar 内嵌传输层依赖，并由私有 classloader 加载；E4 已验证 | **形态已定并经 E4 验证**：嵌套 jar + 私有 loader（MR-JAR 方案已被 R16 推翻） |
+| R7 | 基线分裂：vanilla 1.7.10 = Java 8 + LWJGL2，GTNH = Java 25 + LWJGL3 | 中 | 高 | 一个主 jar 内嵌传输层依赖，并由私有 classloader 加载；E4 已验证 | **已定并经 E4 验证**（嵌套 jar + 私有 loader；MR-JAR 被 R16 推翻）。**Java 8 / LWJGL2 基线无验收环境**，只剩构建期保证，仅在 LWJGL2 上出问题的行为测不出 |
 | R15 | **Panama FFM 只在 JDK 22+ 定稿**（21 为 preview、17 无）→ "现代化 1.7.10"若停在 17 就用不到主路径 | 中 | 高（确定性约束） | 发布版统一走已在 Windows、Linux 真机验证的 hid4java；Panama 保留为 JDK 22+ 备选，启用前须修复 Linux 路径 | **Panama Linux 路径真机已证损坏**（`docs/EXPERIMENTS.md` E4 Linux 真机结果）；发布版全部走 hid4java |
 | R8 | 非 Steam appid 下 Steamworks 初始化不被官方支持 → glyph / action set 自动切换这条价值拿不到 | 中 | 中 | **N7 已决**：一期用自绘按键提示，不依赖 Steamworks；T4 列为可选 | 已降级 |
 | R9 | 触觉/LED 在 SC26 上的 Steamworks 路径无官方确认（文档仍写仅 VSC 支持） | 低-中 | 中 | 走裸 HID 输出报告（SDL 已证）；LED 直接放弃 | 已缓解 |
@@ -18,7 +18,7 @@
 | R11 | 需求侧单一：1.7.10 实际活跃用户几乎只有 GTNH 一圈（其他列举的包属 1.5/1.8 世代） | 中 | 高 | **D1 已定**：发布意图面向全体 1.7.10 手柄玩家（Xbox 手柄用户占多数，SC26 是差异化而非主体）；GTNH 列为必测环境 | 已缓解 |
 | R12 | macOS 完全未取证 | 低 | 中 | **N2 已决：不支持/未验证**，README 明写 | 已关闭 |
 | R13 | 老工具链的持续可用性（FG 上游已坏，靠 GTNH fork；老 maven 资源/assets 下载） | 低 | 中 | 锁死 Gradle 4.4.1 + GTNH FG fork + 首次构建后固化缓存；**D7 选择不在 CI 里真起 MC**，正面绕开这个坑 | 已缓解 |
-| R14 | Wayland/XWayland：1.7.10 的 LWJGL2 无 Wayland 后端；lwjgl3ify 自身仍有鼠标 warp bug（#215/#341） | 低 | 中 | 不伪造 LWJGL 事件，直接调用 `GuiScreen` 方法；`Mouse.setCursorPosition` 仍移动真实 OS 指针，待 GTNH 实测 warp 影响 | 待 GTNH 实测 |
+| R14 | lwjgl3ify 的鼠标 warp 与 LWJGL2 语义不一致（上游 #215 / #341） | 中 | 高（已发生） | 全部由 `GuiNavigator` 吸收，见状态栏 | **已确证并已修**：① 指针 captured 时 warp 静默 no-op（`setCursorPosition` 开头 `if (grabbed) return;`），而捕获正是 1.7.10 隐藏箭头的传统手段 → 改用透明 native cursor；② 它把 y 原样交给左上原点的 `SDL_WarpMouseInWindow`，读路径却翻成左下原点 → 每次 warp 垂直镜像 → 按后端翻转；③ `getX/getY` 事件泵后才刷新 → 回读校验不可用。上游修好后补偿是无害的多余动作 |
 | R16 | ~~MR-JAR 语义不被 1.7.10 的 mod 类加载器透传~~ | 中 | — | **已发生（被证实）**：lwjgl3ify 主动忽略 `META-INF/versions/*`，RFB `LaunchClassLoader` 无版本选择，GTNH #10447 有报错先例 → 方案改为**嵌套 jar + 私有 loader**（E4），退路为纯反射 FFM | **已解决**：改为嵌套 jar + 私有 loader，E4 已 PASS 验证 |
 | R17 | **两套构建工具链并存**（现代化 RFG/Gradle 9.3.1/JDK 25 与 vanilla FG1.2.11/Gradle 4.4.1/JDK 8），依赖与发布脚本双养 | 中 | 高 | E5 先测"RFG 产物能否在 vanilla Forge + Java 8 加载"；能则归一（Jabel 本就输出 Java 8 字节码） | **E5 已 PASS**：reobf jar 在真 vanilla Forge 1.7.10 + JDK 8 加载并连续运行 8 分钟；**可只养一套工具链** |
 | R18 | **lwjgl3ify 的 ASM 重写**会把 `org/lwjgl/` 引用改成 `org/lwjglx/`，真 LWJGL3（GLFW）需 `@Lwjgl3Aware` / manifest 标记 | 中 | 高（在 GTNH 环境下） | 不在编译期直连 LWJGL3；当前无 JInputBackend，计划由尚未开始的 E3 决定是否实现 | 待 E3 |

@@ -26,6 +26,8 @@
 
 ### D5 运行时基线 = (C) 双基线（**2026-09-13 修正：MR-JAR 被推翻**）
 - 支持矩阵：**vanilla 1.7.10 + Forge + JDK 8** ∥ **现代化 1.7.10（GTNH / lwjgl3ify，JDK 17→25）**。发布版两条基线当前都走 **hid4java**；Panama 因 Linux 真机路径损坏仅作待修备选，见 §二十三。
+- **验收环境只有现代化那一条**（轻量 Prism 实例）。Java 8 / LWJGL2 基线靠**构建期保证**（Java 8
+  字节码、不直连 LWJGL3）而不是测试，见 `docs/RISKS.md` R7。
 
 > **修正**：下面原本写的"交付形态优先 Multi-Release JAR"**不成立**。证据：① lwjgl3ify
 > README 明确它的 mixin 让 UniMixins 的 JarDiscoverer **忽略 `META-INF/versions/*`**
@@ -60,12 +62,12 @@
   git tag）→ `./gradlew build`。
 - 约：首次构建**必须联网**（Gradle 9.3.1 / MCP / MC jar / Forge / mappings / JDK25 toolchain），
   `--offline` 首次必然失败。
-- **待验（E5）**：starter/RFG 产出的 jar 能否在 vanilla Forge 1.7.10 + Java 8 上加载。
-  能 → 只留一套工具链（大简化）；不能 → 真的维护两个工程。
+- **已验（E5 PASS）**：starter/RFG 产出的 jar 在真 vanilla Forge + JDK 8 上加载并连续运行 8 分钟
+  → **只留一套工具链**。
 
 ### D7 MVP 验收 = (甲) 两层
 - **逻辑层全自动**：`DevSignalBackend` 注入脚本化 `ControllerState` 序列 + JUnit，**不启动 MC**。断言至少含：死区内输出严格 0；模拟量→`MovementInput.moveForward/moveStrafe` 是连续 float 而非 ±1/0；虚拟光标坐标→`slotUnderMouse` 正确；设备拔出→`KeyBinding.unPressAllKeys()` 被调用且无卡键。
-- **集成层人工清单**：6 项勾验（见 `ARCHITECTURE.md` §6），双基线各一次。
+- **集成层人工清单**：6 项勾验（见 `ARCHITECTURE.md` §6），在现代化基线上各一次。
 - **端到端延迟不设 T1 门槛**，只记录基线数值（软件渲染下测量口径说不清，第一版定死会被自己卡住）。
 - 否：(乙) CI 里 xvfb + llvmpipe 真起 MC 端到端断言（老 FG 依赖 + 软件 GL + AWT，成本 R13；且只有"要做成公开维护的 mod"才值）；(丙) 全人工（中后期回归成本陡增）。
 

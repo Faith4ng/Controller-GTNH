@@ -241,19 +241,17 @@ cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
 
 | 实例 | 环境 | 用途 |
 |---|---|---|
-| `Controller-GTNH-Lightweight-Java25-0.5.1` | lwjgl3ify 官方 multimc 模板 **3.0.33** + UniMixins 0.3.1 + 本 mod 的 reobf jar；LWJGL 3.4.2；游戏目录 `.minecraft\` | **主测试实例** |
-| `1.7.10` | **Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4**；纯 vanilla，无 lwjgl3ify；游戏目录 `minecraft\` | **vanilla 基线**；E5 后半实验环境 |
+| `Controller-GTNH-Lightweight-Java25-0.5.1` | lwjgl3ify 官方 multimc 模板 **3.0.33** + UniMixins 0.3.1 + 本 mod 的 reobf jar；LWJGL 3.4.2；游戏目录 `.minecraft\` | **主测试实例**，也是唯一的验收环境 |
 | `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 243 个 mod；lwjgl3ify + LWJGL 3.4.2 + **Java 25.0.1**；游戏目录 `.minecraft\` | 完整 GTNH，发布前验证 |
 
 轻量实例**不是** ExampleMod 的 deobf `runClient`，而是等价于生产运行时的最小实例：跑真 reobf jar、
-真 RFB 组件栈、真 `mods/` 扫描，启动远快于完整包。注意它用 `.minecraft/`，vanilla 实例用
-`minecraft/`——两种都是 Prism 合法布局（`gameRoot()` 的判定顺序），照原样各投各的。
+真 RFB 组件栈、真 `mods/` 扫描，启动远快于完整包。
 
 已实测：该实例上 `[ControllerGTNH]: Controller in use: 28DE:1302 Steam Controller` 与
 `Transport ready: hid4java-0.8.0 (using the bundled JNA)` 均正常，即 Steam Controller 2026 的
 Triton 协议与嵌套 JNA 传输在 Java 25 + lwjgl3ify 生产栈上工作正常。
 
-以下路径相对实例的游戏目录（vanilla 实例是 `minecraft\`，GTNH 与轻量实例是 `.minecraft\`）：
+以下路径相对实例的游戏目录（两个实例都是 `.minecraft\`）：
 
 | 用途 | 路径 |
 |---|---|

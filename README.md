@@ -27,7 +27,7 @@ Minecraft **1.7.10 / Forge** 的游戏手柄支持 mod，首发目标设备为 *
 
 | 环境 | 运行时 | HID backend | 状态 |
 |---|---|---|---|
-| vanilla 1.7.10 + Forge 10.13.4.x | JDK 8 | hid4java 0.8.0（发布默认） | **已实测**——reobf jar 在 Windows 侧 PrismLauncher（真 vanilla + JDK 8）上加载并连续运行 |
+| vanilla 1.7.10 + Forge 10.13.4.x | JDK 8 | hid4java 0.8.0（发布默认） | E5 实测过；**当前无验收环境**，见 `docs/RISKS.md` R7 |
 | 现代化 1.7.10（GTNH / lwjgl3ify） | JDK 17 → 25 | hid4java 0.8.0（发布默认） | hid4java 已实测；Panama 仅为备选，Linux 真机路径已证损坏 |
 | macOS | — | — | **不支持** |
 

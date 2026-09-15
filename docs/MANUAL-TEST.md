@@ -27,21 +27,19 @@ rm -f "$DST"/controllergtnh-*.jar          # FML 会同时加载两个版本，�
 cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
 ```
 
-该目标路径已从 WSL **实测可写**。轻量实例用 `.minecraft/`，vanilla 实例用 `minecraft/`——
-两种都是 Prism 合法布局，照原样各投各的。以上包含用户名 `user` 的路径是本机布局；其他人必须
+该目标路径已从 WSL **实测可写**。以上包含用户名 `user` 的路径是本机布局；其他人必须
 替换成自己的 PrismLauncher 安装位置。
 
 部署后到 Windows 打开 PrismLauncher，启动 **`Controller-GTNH-Lightweight-Java25-0.5.1`**，
 按本文开头的方法启用假后端，进入世界后从 §一逐项验收。
 
-`1.7.10` 实例（Forge 10.13.4.1614 + JDK 8（1.8.0_51，`jre-legacy`）+ LWJGL 2.9.4，无 lwjgl3ify）
-是 **vanilla 基线**，只在需要复核 Java 8 / LWJGL2 行为时使用；完整 GTNH 实例用于发布前的整合包
-兼容验证。三者分工见 `docs/TOOLCHAIN.md` §十一。
+本项目的验收环境只有轻量实例；完整 GTNH 实例用于发布前的整合包兼容验证。分工见
+`docs/TOOLCHAIN.md` §十一。
 
 **mod jar 改动后必须重启游戏再验；在 Mods → Config 界面修改配置则立即生效，不需要重启。**
 
-**若启动或进世界时崩在音频上，先确认是不是已知的 vanilla 竞态**：`1.7.10` 的 `SoundHandler` 会把
-SoundSystem 初始化两次（初始资源加载 + 资源重载各一次）。两次重叠时，第二次撞上
+**若启动或进世界时崩在音频上，先确认是不是已知的 vanilla 竞态**：Minecraft 1.7.10 的
+`SoundHandler` 会把 SoundSystem 初始化两次（初始资源加载 + 资源重载各一次）。两次重叠时，第二次撞上
 `Only one OpenAL context may be instantiated at any one time`，此后播音乐就是 `UnsatisfiedLinkError`。
 判据有两条：崩溃栈里**没有 mod 的类**（全是 `paulscode.sound` / `net.minecraft.client.audio`），
 而且失败日志里能在 `OpenAL initialized` **之前**看到第二次 `Starting up SoundSystem`——成功的那次

@@ -192,7 +192,7 @@ Linux 都被真机验证过的传输路径。
 `build/libs/*.jar` 放进 vanilla 1.7.10 Forge 实例（JDK 8）→ 看日志与是否崩；同一 jar 再放进
 GTNH 实例做对照。
 
-**环境与产物状态**：后半实验所需环境已就绪。Windows 侧 PrismLauncher `1.7.10` 实例为真 vanilla Forge 10.13.4.1614 + JDK 8（1.8.0_51）；现代化对照实例为 GTNH beta-2 + Java 25 + lwjgl3ify。
+**环境与产物状态**：Windows 侧真 vanilla Forge 10.13.4.1614 + JDK 8（1.8.0_51）；现代化对照为 GTNH beta-2 + Java 25 + lwjgl3ify。
 
 - `build/libs/controllergtnh-0.4.3.jar`（主 jar，非 `-dev.jar`）已是 reobf 产物：`ControllerGtnhGuiBridge.class` 常量池只有 `func_146273_a`、`func_148124_c`、`field_146292_n`、`field_71439_g` 等 SRG 名；同版本 `-dev.jar` 则是 MCP 名。
 - Windows 实例内 `minecraft/mods/controllergtnh.jar` 与该主 jar 的 SHA-256 完全一致：`6cb453f0a1fd761e11062bb0b3b631e48a0afb14e4f05f40a07ee5f4a21812e5`；时间戳相差 6 秒，符合一次复制。
