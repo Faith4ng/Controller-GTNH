@@ -45,6 +45,13 @@ public final class ControllerSettings {
     /** Pointer speed in GUIs, on top of the built-in gain. */
     public double guiCursorSpeed = 1.0;
     /**
+     * Screen widths one full sweep of the controller's trackpad covers, before the cursor speed
+     * multiplier. Relative to the screen on purpose: a fixed number of GUI pixels is half a screen at
+     * one GUI scale and two at the next, which is how the trackpad came to feel far faster than the
+     * stick beside it.
+     */
+    public double guiPadSweeps = 1.0;
+    /**
      * Assisted cursor: a ring drawn around the pointer that drifts towards the button or slot it is
      * near. Off is the plain behaviour -- the system arrow, moved and clicked, with nothing added.
      * On by default, unlike the outer-ring sprint, because it is what makes a pad usable in a GUI
@@ -54,9 +61,10 @@ public final class ControllerSettings {
     /** How far, in GUI pixels, a button or slot starts pulling the pointer towards its centre. */
     public double snapRadius = 26.0;
     /**
-     * Capture the mouse while a screen is open in a world, which is the only way 1.7.10 will hide
-     * the arrow. Not done in the main menu on purpose: a grabbed pointer there would leave a player
-     * with no way to click Options if anything went wrong with the pad.
+     * Hide the system arrow while a screen is open, by binding a transparent native cursor. Not a
+     * capture: a captured pointer cannot be placed, and the game draws its slot highlight, tooltip and
+     * carried stack from the pointer position, so capturing it is what put the game's idea of the
+     * pointer wherever the physical mouse had last been left.
      */
     public boolean hidePointer = true;
     /**
@@ -180,7 +188,7 @@ public final class ControllerSettings {
                 CAT_LOOK,
                 "hidePointer",
                 true,
-                "Hide the system arrow while a screen is open in a world, by capturing the mouse. Buttons stop responding to hover, because a captured mouse reports movement rather than a position. Never applied in the main menu, so there is always a way back.")
+                "Hide the system arrow while a screen is open, by binding a transparent cursor. The pointer keeps working and keeps being placed on the focus, so the game's own highlight still follows. It comes back as soon as the mouse, the laptop touchpad or the controller's own touchpad is used, and turning the mod off on this screen hands the arrow back straight away.")
                 .getBoolean(true);
             focusNavigation = cfg.get(
                 CAT_LOOK,
@@ -196,12 +204,17 @@ public final class ControllerSettings {
                 .getDouble(26.0);
             invertLookY = cfg.get(CAT_LOOK, "invertY", false, "Invert vertical look.")
                 .getBoolean(false);
-            guiCursorSpeed = cfg
-                .get(
-                    CAT_LOOK,
-                    "guiCursorSpeed",
-                    1.0,
-                    "How fast the controller moves the pointer in menus and inventories.")
+            guiCursorSpeed = cfg.get(
+                CAT_LOOK,
+                "guiCursorSpeed",
+                1.0,
+                "How fast the controller moves the pointer in menus and inventories, scaling the stick and the trackpad together.")
+                .getDouble(1.0);
+            guiPadSweeps = cfg.get(
+                CAT_LOOK,
+                "guiPadSweeps",
+                1.0,
+                "How much of the screen one full sweep of the right trackpad covers. One is the mapping a laptop touchpad uses, where crossing the whole pad crosses the whole screen. Lower is slower and finer; the stick has its own speed and is unaffected.")
                 .getDouble(1.0);
             preferTrackpadLook = cfg.get(
                 CAT_LOOK,
@@ -246,6 +259,7 @@ public final class ControllerSettings {
         stickLookCurve = bounded(stickLookCurve, 1.0, 3.0);
         verticalLookRatio = bounded(verticalLookRatio, 0.25, 1.5);
         guiCursorSpeed = bounded(guiCursorSpeed, 0.1, 5.0);
+        guiPadSweeps = bounded(guiPadSweeps, 0.1, 3.0);
         snapRadius = bounded(snapRadius, 0.0, 80.0);
         hurtHapticStrength = bounded(hurtHapticStrength, 0.0, 1.0);
         if (hurtHapticMillis < 0) {

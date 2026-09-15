@@ -1,5 +1,9 @@
 package com.controllergtnh.client;
 
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,6 +18,8 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.inventory.Slot;
 
+import org.lwjgl.LWJGLException;
+import org.lwjgl.input.Cursor;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.Display;
@@ -44,8 +50,38 @@ public final class GuiNavigator {
     /** Below this stick deflection the pointer stays put. */
     private static final float STICK_DEADZONE = 0.25f;
 
+    /**
+     * Leaky accumulator over pad movement, which is what separates a drag from a resting thumb.
+     *
+     * <p>
+     * A finger on one of these pads does not sit still: it drifts by a fraction of a percent every
+     * tick. A plain threshold cannot tell that from a slow deliberate drag, because given enough ticks
+     * the two arrive at the same speed. This can: it charges quickly while the finger is being drawn
+     * across the pad and drains at a fixed rate when it is not, so drift settles well below the trigger
+     * while a drag passes it in a tick or two.
+     */
+    private float padTravel;
+
+    private static final float PAD_TRAVEL_TRIGGER = 0.05f;
+
+    /** Fraction of the accumulator that survives each tick, i.e. how fast drift drains away. */
+    private static final float PAD_TRAVEL_LEAK = 0.8f;
+
+    /** A pad jump this large is a finger crossing the seam between the pad's halves, not a drag. */
+    private static final float PAD_SEAM_JUMP = 0.5f;
+
     /** Left mouse button, as Minecraft numbers them. */
     private static final int BUTTON_LEFT = 0;
+    private static final int BUTTON_RIGHT = 1;
+
+    /**
+     * Trigger travel that counts as R2 in a screen, matching the attack threshold the world uses: the
+     * same pull should do the same thing whether or not a screen happens to be open.
+     */
+    private static final float GUI_TRIGGER_PRESS = 0.85f;
+
+    /** LWJGL key code for left shift, which is one of the two {@code GuiScreen.isShiftKeyDown} tests. */
+    private static final int SHIFT_KEY_CODE = 42;
 
     /** Escape, as a character; this is what Minecraft's own keyboard path hands to a screen. */
     private static final char CHAR_ESCAPE = '\u001b';
@@ -57,6 +93,8 @@ public final class GuiNavigator {
     private float lastPadX;
     private float lastPadY;
     private boolean clickWasDown;
+    /** Previous state of the right button, to catch the edge that starts its own press. */
+    private boolean rightWasDown;
 
     /** How long after a click another one on the same spot counts as a double click. */
     private static final long DOUBLE_CLICK_MS = 600L;
@@ -96,6 +134,9 @@ public final class GuiNavigator {
         if (cfg.focusNavigation) {
             buildTargets(current);
             updateFocus(current, s);
+            // Before the focus sync, so a focus that did not move leaves the drag where it is: the
+            // sync only places the pointer when the focus itself moved.
+            dragWithPad(mc, current, s, cfg);
             syncCursorToFocus(mc, current);
         }
         handleClick(current, s);
@@ -105,6 +146,9 @@ public final class GuiNavigator {
             // scroll happens at the edge of the list instead, driven by where the focus went.
             handleScroll(current, s);
         }
+        // Last, so a pad drag this tick has already had its say and the stick can still overrule it.
+        trackPointerSource(s, cfg);
+        applyPointerHidden(cfg.hidePointer && !pointerWanted);
     }
 
     /**
@@ -669,6 +713,16 @@ public final class GuiNavigator {
     private void enter(Minecraft mc, GuiScreen current) {
         screen = current;
         cursor.centre(current.width, current.height);
+        // Every screen opens with the arrow hidden, because the pad is what opened it. The pointer is
+        // taken as though it were already ours: otherwise the gap between where it sits and where this
+        // mod last put it reads as a mouse move and shows the arrow again on the first tick.
+        pointerWanted = false;
+        handMoveTicks = 0;
+        padClaimTicks = 0;
+        if (Mouse.isCreated()) {
+            lastPushedX = Mouse.getX();
+            lastPushedY = Mouse.getY();
+        }
         pushPointerToWindow(mc, current);
         clearHighlightState();
         lastFocusDirection = -1;
@@ -697,57 +751,314 @@ public final class GuiNavigator {
         screen = null;
         padTracked = false;
         clickWasDown = false;
+        rightWasDown = false;
         escapeWasDown = false;
         heldButton = -1;
         clearHighlightState();
         cursor.forget();
+        applyPointerHidden(false);
     }
 
     private void movePointer(Minecraft mc, GuiScreen gui, ControllerState s, ControllerSettings cfg, float dtSeconds) {
-        boolean touchingPad = (s.buttons & TritonProtocol.BTN_TOUCH_RIGHT_PAD) != 0;
-        float dx = 0f;
-        float dy = 0f;
-
-        if (touchingPad) {
-            if (!padTracked) {
-                padTracked = true;
-                lastPadX = s.padRightX;
-                lastPadY = s.padRightY;
-            } else {
-                float padDx = s.padRightX - lastPadX;
-                float padDy = s.padRightY - lastPadY;
-                lastPadX = s.padRightX;
-                lastPadY = s.padRightY;
-                // The pad reports absolute positions that jump when a finger crosses the seam
-                // between its halves; read a jump as "not a drag" rather than a teleport.
-                if (Math.abs(padDx) <= 0.5f && Math.abs(padDy) <= 0.5f) {
-                    dx = padDx * GuiCursor.PIXELS_PER_SWEEP * (float) cfg.guiCursorSpeed;
-                    // No negation: GuiCursor.move *adds* dy to a screen coordinate, and the pad already
-                    // reports screen-style Y (larger is further down), so a finger moving up
-                    // yields the negative dy the cursor needs.
-                    dy = padDy * GuiCursor.PIXELS_PER_SWEEP * (float) cfg.guiCursorSpeed;
-                }
-            }
-        } else {
-            padTracked = false;
-            float stickX = s.stickRightX;
-            float stickY = s.stickRightY; // screen-style Y, same as the pad path above
-            if (Math.sqrt(stickX * stickX + stickY * stickY) > STICK_DEADZONE) {
-                dx = stickX * GuiCursor.PIXELS_PER_SECOND * (float) cfg.guiCursorSpeed * dtSeconds;
-                dy = stickY * GuiCursor.PIXELS_PER_SECOND * (float) cfg.guiCursorSpeed * dtSeconds;
-            }
+        if (dragWithPad(mc, gui, s, cfg)) {
+            return; // The pad is the pointer this tick, whether or not it moved.
         }
-
-        if (dx != 0f || dy != 0f) {
-            cursor.move(dx, dy, gui.width, gui.height);
+        float stickX = s.stickRightX;
+        float stickY = s.stickRightY; // screen-style Y, same as the pad path above
+        if (Math.sqrt(stickX * stickX + stickY * stickY) > STICK_DEADZONE) {
+            cursor.move(
+                stickX * GuiCursor.PIXELS_PER_SECOND * (float) cfg.guiCursorSpeed * dtSeconds,
+                stickY * GuiCursor.PIXELS_PER_SECOND * (float) cfg.guiCursorSpeed * dtSeconds,
+                gui.width,
+                gui.height);
             pushPointerToWindow(mc, gui);
+            pointerWanted = false;
+            return;
+        }
+        adoptRealPointer(mc, gui);
+    }
+
+    /**
+     * Whether the y handed to {@link Mouse#setCursorPosition} counts from the top of the window.
+     *
+     * <p>
+     * LWJGL2 documents the argument as "OpenGL coordinates relative to the window origin", i.e. from
+     * the bottom, which is the space {@link GuiCursor#toWindowY} works in. lwjgl3ify passes it
+     * straight to
+     * {@code SDL_WarpMouseInWindow}, which counts from the top, and its own read path converts the
+     * other way -- so on that backend every placement lands mirrored, putting the focus highlight and
+     * the carried stack on the opposite half of the screen from the slot the player is on. Detected
+     * rather than configured, because one jar has to be right on both backends.
+     */
+    private static final boolean CURSOR_Y_FROM_TOP = lwjgl3ifyBackend();
+
+    private static boolean lwjgl3ifyBackend() {
+        try {
+            Class.forName("org.lwjglx.input.Mouse");
+            return true;
+        } catch (ClassNotFoundException plainLwjgl2) {
+            return false;
+        }
+    }
+
+    /** Side of the transparent cursor bound while the arrow is hidden. Larger than anything clicked. */
+    private static final int BLANK_CURSOR_SIZE = 32;
+
+    /** Built once and kept: it is bound and unbound as screens come and go. */
+    private static Cursor blankCursor;
+
+    /** Sticky, because a platform that refuses will refuse every time and a log line each tick helps nobody. */
+    private static boolean pointerHideUnavailable;
+
+    /** Whether the transparent cursor is the one currently bound. */
+    private boolean pointerHidden;
+
+    /**
+     * True while the system arrow belongs on screen, which is whenever the pointer was last moved by
+     * something that is not the stick.
+     *
+     * <p>
+     * A player on the pad should not have an arrow sitting over the interface; a player who reaches
+     * for the mouse or the trackpad should not have to guess where it is. The stick is what makes the
+     * pointer this mod's own, so driving it hides the arrow, and every other pointer device -- the
+     * mouse, a laptop touchpad, the controller's trackpad -- brings it back.
+     */
+    private boolean pointerWanted;
+
+    /** Last modality written to the log, so it is a source change that gets reported, not every tick. */
+    private boolean pointerLogged;
+    private boolean pointerLoggedVisible;
+
+    /** Ticks the pointer has sat away from where this mod put it, i.e. how sure the mouse reading is. */
+    private int handMoveTicks;
+
+    /**
+     * Consecutive ticks of "the pointer is not where we left it" before a mouse is believed.
+     *
+     * <p>
+     * Placing the pointer and reading it back are a tick apart, because the position only updates when
+     * the backend pumps its events. One tick of disagreement is therefore the normal aftermath of this
+     * mod's own placement rather than a player reaching for the mouse, and a latched flag turned that
+     * one reading into the arrow staying on screen for the rest of the session.
+     */
+    private static final int HAND_MOVE_TICKS = 2;
+
+    /** Ticks left of "the player just used the trackpad", so the arrow lingers after a drag ends. */
+    private int padClaimTicks;
+
+    private static final int PAD_CLAIM_HOLD = 15;
+
+    /**
+     * Decide whether the arrow belongs on screen, from whichever device moved the pointer last.
+     *
+     * <p>
+     * The stick wins over everything. It is the one device whose whole point is that the player is not
+     * using a pointer, and it has to outrank a finger resting on the trackpad -- otherwise a thumb
+     * parked on a pad, drifting by a fraction of a percent per tick, keeps the arrow on screen no
+     * matter what the stick does. A mouse or a touchpad is detected as a pointer that ended up
+     * somewhere this mod did not put it, which needs no cooperation from the device and covers both
+     * at once.
+     *
+     * <p>
+     * Called after the input for the tick, so it reads the same state the rest of the tick acted on.
+     */
+    private void trackPointerSource(ControllerState s, ControllerSettings cfg) {
+        if (padClaimTicks > 0) {
+            padClaimTicks--;
+        }
+        handMoveTicks = pointerMovedByHand() ? handMoveTicks + 1 : 0;
+        // Recomputed every tick rather than latched. A latched flag turned one bad reading into a
+        // session-long one, and the readings are easy to get wrong: placing the pointer and reading it
+        // back are a tick apart, so this mod's own placement looks like a mouse move for one tick.
+        if (!cfg.hidePointer) {
+            pointerWanted = true;
+        } else if (stickOrDpadActive(s)) {
+            pointerWanted = false;
         } else {
-            adoptRealPointer(mc, gui);
+            pointerWanted = padClaimTicks > 0 || handMoveTicks >= HAND_MOVE_TICKS;
+        }
+        if (cfg.logDiagnostics && (!pointerLogged || pointerWanted != pointerLoggedVisible)) {
+            pointerLogged = true;
+            pointerLoggedVisible = pointerWanted;
+            logPointerState(s);
+        }
+    }
+
+    private void logPointerState(ControllerState s) {
+        com.controllergtnh.proxy.CommonProxy.log.info(
+            "pointer: visible=" + pointerWanted
+                + " stick="
+                + stickOrDpadActive(s)
+                + " padTouch="
+                + ((s.buttons & TritonProtocol.BTN_TOUCH_RIGHT_PAD) != 0)
+                + " padRaw=("
+                + s.padRightX
+                + ","
+                + s.padRightY
+                + ")"
+                + " padTravel="
+                + padTravel
+                + " handTicks="
+                + handMoveTicks
+                + " padClaim="
+                + padClaimTicks);
+    }
+
+    /**
+     * True when the OS pointer sits somewhere this mod did not put it, i.e. the player moved it with a
+     * mouse or a laptop touchpad. Neither reports what it is, so the position is the only evidence.
+     */
+    private boolean pointerMovedByHand() {
+        return Mouse.isCreated() && !Mouse.isGrabbed() && (Mouse.getX() != lastPushedX || Mouse.getY() != lastPushedY);
+    }
+
+    /**
+     * True when the focus is being driven, by either stick or by the d-pad.
+     *
+     * <p>
+     * Both sticks move the focus, so both have to count here. Asking only about the right one left the
+     * arrow on screen for a player navigating with the left, and asking the focus's own question keeps
+     * the two from drifting apart again.
+     */
+    private boolean stickOrDpadActive(ControllerState s) {
+        int dpad = TritonProtocol.BTN_DPAD_LEFT | TritonProtocol.BTN_DPAD_RIGHT
+            | TritonProtocol.BTN_DPAD_UP
+            | TritonProtocol.BTN_DPAD_DOWN;
+        if ((s.buttons & dpad) != 0) {
+            return true;
+        }
+        return stickDirection(s) != -1;
+    }
+
+    /**
+     * Drag the pointer with a finger on the right trackpad.
+     *
+     * <p>
+     * A trackpad is a pointer device, so this runs in focus mode as well: touching one shows the arrow
+     * and drags it, while the stick keeps driving the focus. Holding a finger still on the pad claims
+     * the pointer without moving it and without showing the arrow, which is what the thumbs resting on
+     * those pads would otherwise do all session.
+     *
+     * @return whether a finger is on the pad, i.e. whether the pad rather than the stick is the pointer
+     */
+    private boolean dragWithPad(Minecraft mc, GuiScreen gui, ControllerState s, ControllerSettings cfg) {
+        if ((s.buttons & TritonProtocol.BTN_TOUCH_RIGHT_PAD) == 0) {
+            padTracked = false;
+            return false;
+        }
+        if (!padTracked) {
+            padTracked = true;
+            lastPadX = s.padRightX;
+            lastPadY = s.padRightY;
+            padTravel = 0f;
+            return true;
+        }
+        float padDx = s.padRightX - lastPadX;
+        float padDy = s.padRightY - lastPadY;
+        lastPadX = s.padRightX;
+        lastPadY = s.padRightY;
+        float travel = Math.abs(padDx) + Math.abs(padDy);
+        if (travel > PAD_SEAM_JUMP) {
+            return true; // a finger crossing the seam between the pad's halves, not a drag
+        }
+        padTravel = padTravel * PAD_TRAVEL_LEAK + travel;
+        if (padTravel < PAD_TRAVEL_TRIGGER) {
+            return true; // a thumb at rest: its drift charges this too slowly to ever reach the trigger
+        }
+        padClaimTicks = PAD_CLAIM_HOLD;
+        // Relative to the screen, not to a fixed number of GUI pixels: the same constant is half a
+        // screen at one GUI scale and two at the next, which is how the trackpad came to feel far
+        // faster than the stick it sits next to. guiCursorSpeed still scales both together.
+        float gain = gui.width * (float) cfg.guiPadSweeps * (float) cfg.guiCursorSpeed;
+        cursor.move(
+            padDx * gain,
+            // No negation: GuiCursor.move *adds* dy to a screen coordinate, and the pad already reports
+            // screen-style Y (larger is further down), so a finger moving up yields the negative dy the
+            // cursor needs.
+            padDy * gain,
+            gui.width,
+            gui.height);
+        pushPointerToWindow(mc, gui);
+        return true;
+    }
+
+    /**
+     * Hide the arrow without capturing the pointer.
+     *
+     * <p>
+     * Capturing is the obvious way to do this and the wrong one: a captured pointer cannot be placed,
+     * and 1.7.10 draws the slot highlight, the tooltip and any stack carried on the cursor from
+     * {@code Mouse.getX()}/{@code getY()} alone, so hiding the arrow that way left the game believing
+     * the pointer was wherever the physical mouse had last been. A transparent native cursor hides
+     * the arrow and leaves the pointer free to be placed, which is the only arrangement where both
+     * work at once.
+     *
+     * <p>
+     * Never on this mod's own config screen. That screen is how a player turns this option off, and an
+     * invisible arrow over it would be a player with a pad that has stopped working and no way back.
+     */
+    private void applyPointerHidden(boolean wanted) {
+        if (wanted == pointerHidden || pointerHideUnavailable) {
+            return;
+        }
+        if (!Mouse.isCreated()) {
+            return; // Too early to know what the platform supports; the next tick will decide.
+        }
+        try {
+            Mouse.setNativeCursor(wanted ? blankCursor() : null);
+            pointerHidden = wanted;
+        } catch (LWJGLException | RuntimeException refused) {
+            pointerHideUnavailable = true;
+            com.controllergtnh.proxy.CommonProxy.log
+                .warn("This platform will not take a transparent cursor, so the arrow stays visible: " + refused);
         }
     }
 
     /**
+     * A fully transparent cursor, which is what hides the arrow without touching the pointer.
+     *
+     * <p>
+     * The image is all zeros rather than a chosen colour: zero is transparent in every channel order,
+     * so the same buffer is correct whether the backend reads ARGB or BGRA. The size is clamped to
+     * whatever the platform reports, because one of them puts a floor under it.
+     */
+    private static Cursor blankCursor() throws LWJGLException {
+        if (blankCursor == null) {
+            int size = BLANK_CURSOR_SIZE;
+            try {
+                size = Math.max(Cursor.getMinCursorSize(), Math.min(size, Cursor.getMaxCursorSize()));
+            } catch (RuntimeException noCapabilityQuery) {
+                // Nothing to clamp against, and 32 is inside every range LWJGL2 ships a backend for.
+            }
+            IntBuffer pixels = ByteBuffer.allocateDirect(size * size * 4)
+                .order(ByteOrder.nativeOrder())
+                .asIntBuffer();
+            blankCursor = new Cursor(size, size, 0, 0, 1, pixels, null);
+        }
+        return blankCursor;
+    }
+
+    /** Put the default arrow back, e.g. when the mod is switched off with a screen still open. */
+    public void releasePointerCursor() {
+        applyPointerHidden(false);
+    }
+
+    /** Reported once a session: which backend this is decides whether a mirrored pointer is expected. */
+    private boolean loggedPointerConvention;
+
+    /**
      * Put the OS pointer where our cursor is, so what is drawn is what will be clicked.
+     *
+     * <p>
+     * This is not a nicety. 1.7.10 takes the screen's pointer position from {@code Mouse.getX()} and
+     * {@code getY()} and from nothing else -- {@code EntityRenderer} turns the pair into the
+     * coordinates it hands to {@code GuiScreen.drawScreen} -- so the slot highlight, the tooltip and
+     * any stack carried on the cursor are all drawn here rather than at the focus. Nothing may hold
+     * the pointer captured while a screen is open, because a captured pointer cannot be placed:
+     * lwjgl3ify's {@code setCursorPosition} returns early while grabbed, without throwing, and the two
+     * then disagree in silence. That is exactly how a focus highlight came to sit one slot away from
+     * the slot the player was actually on, and how a stack picked up with A ended up dropped when the
+     * screen closed.
      *
      * <p>
      * Never while another application has focus: the player is using the mouse over there, and
@@ -760,20 +1071,33 @@ public final class GuiNavigator {
         if (!Mouse.isCreated() || gui.width <= 0 || gui.height <= 0 || !Display.isActive()) {
             return false;
         }
+        if (Mouse.isGrabbed()) {
+            // Hand the capture back first, or the call below does nothing at all. Minecraft releases
+            // the pointer for itself when a screen opens; this covers whatever takes it back.
+            Mouse.setGrabbed(false);
+        }
         int windowX = GuiCursor.toWindowX(cursor.x(), gui.width, mc.displayWidth);
         int windowY = GuiCursor.toWindowY(cursor.y(), gui.height, mc.displayHeight);
+        if (!loggedPointerConvention) {
+            loggedPointerConvention = true;
+            com.controllergtnh.proxy.CommonProxy.log
+                .info("Pointer placement: y counted from the top = " + CURSOR_Y_FROM_TOP);
+        }
         try {
-            Mouse.setCursorPosition(windowX, windowY);
-            // Remember where the OS pointer was put, so adoptRealPointer can tell our own cursor
-            // apart from a real mouse the player moved.
-            lastPushedX = windowX;
-            lastPushedY = windowY;
-            return true;
-        } catch (RuntimeException ignored) {
-            // Some platforms refuse to place a cursor. The pointer still works, it just is not
-            // moved for the player, and that is not worth a log line every tick.
+            // The mirror is exact on purpose: it undoes the backend's own flip on the way out, so the
+            // position the game reads back is the one asked for and the highlight lands on the focus.
+            Mouse.setCursorPosition(windowX, CURSOR_Y_FROM_TOP ? mc.displayHeight - windowY : windowY);
+        } catch (RuntimeException refused) {
+            // Some platforms refuse to place a cursor. The pointer still works, it just is not moved
+            // for the player, and that is not worth a log line every tick.
             return false;
         }
+        // Remember where the OS pointer was put, so adoptRealPointer can tell our own cursor apart
+        // from a real mouse the player moved. Recorded in this class's own space, because that is the
+        // space Mouse.getX()/getY() report once the backend has converted them back.
+        lastPushedX = windowX;
+        lastPushedY = windowY;
+        return true;
     }
 
     /** Someone may be using the mouse: follow it instead of clicking where we last left off. */
@@ -801,63 +1125,186 @@ public final class GuiNavigator {
     }
 
     private void handleClick(GuiScreen gui, ControllerState s) {
-        boolean down = (s.buttons & (TritonProtocol.BTN_A | TritonProtocol.BTN_CLICK_RIGHT_PAD)) != 0;
         long now = Minecraft.getSystemTime();
-        if (down && !clickWasDown) {
-            boolean sameSpot = Math.abs(cursor.x() - lastClickX) <= 3 && Math.abs(cursor.y() - lastClickY) <= 3;
-            boolean quick = now - lastClickMs <= DOUBLE_CLICK_MS;
-            if (focusOwner instanceof GuiSlot) {
-                GuiSlot list = (GuiSlot) focusOwner;
-                if (sameSpot && quick) {
-                    // Same row, pressed twice: open it. The list loads a world only on a double click,
-                    // and a player pointing at a row with a stick should not have to press twice in
-                    // quick succession to get there.
-                    ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), true);
-                    lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
-                    clickWasDown = down;
-                    return;
+        boolean left = leftButtonDown(s);
+        boolean right = (s.buttons & TritonProtocol.BTN_X) != 0;
+
+        // Shift-click is decided inside the container from Keyboard.isKeyDown, not from a key binding,
+        // so the only way to make one is to be holding shift as the click goes in. Held for the length
+        // of this call and dropped straight after: the backend refills its key state from the native
+        // side every frame, and leaving it set is how a key ends up stuck down.
+        ShiftKey.set(s.triggerLeft > GUI_TRIGGER_PRESS);
+        try {
+            if (heldButton >= 0) {
+                // Held and possibly moving: this is what drags a stack between slots. Whichever button
+                // started the press keeps it until it is let go, so the other one cannot turn a drag into
+                // a different operation halfway through.
+                if (heldButton == BUTTON_LEFT ? left : right) {
+                    ControllerGtnhGuiBridge.drag(gui, cursor.x(), cursor.y(), heldButton, now - heldSinceMs);
+                } else {
+                    ControllerGtnhGuiBridge.release(gui, cursor.x(), cursor.y(), heldButton);
+                    heldButton = -1;
                 }
-                // The first press selects. Without this nothing happened until the second press -- a
-                // GuiSlot listens to its own mouse handling, not to the screen's, so the injected click
-                // below never reached it and the rows read as unselectable.
-                ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), false);
-                lastClickMs = now;
-                lastClickX = cursor.x();
-                lastClickY = cursor.y();
-                clickWasDown = down;
+            } else if (left && !clickWasDown) {
+                if (!pressListRow(now)) {
+                    lastClickMs = now;
+                    lastClickX = cursor.x();
+                    lastClickY = cursor.y();
+                    heldButton = BUTTON_LEFT;
+                    heldSinceMs = now;
+                    ControllerGtnhGuiBridge.press(gui, cursor.x(), cursor.y(), heldButton);
+                }
+            } else if (right && !rightWasDown) {
+                heldButton = BUTTON_RIGHT;
+                heldSinceMs = now;
+                ControllerGtnhGuiBridge.press(gui, cursor.x(), cursor.y(), heldButton);
+            }
+            clickWasDown = left;
+            rightWasDown = right;
+        } finally {
+            ShiftKey.set(false);
+        }
+    }
+
+    /**
+     * The left mouse button, as the pad sees it: A, a click of the right trackpad, or R2 pulled past the
+     * travel that attacks out in the world.
+     */
+    private static boolean leftButtonDown(ControllerState s) {
+        return (s.buttons & (TritonProtocol.BTN_A | TritonProtocol.BTN_CLICK_RIGHT_PAD)) != 0
+            || s.triggerRight > GUI_TRIGGER_PRESS;
+    }
+
+    /**
+     * The input backend's own key state, which is what a shift-click is really decided from.
+     *
+     * <p>
+     * {@code GuiContainer} tests {@code Keyboard.isKeyDown(42)} directly rather than a key binding, so no
+     * binding can reach it and the state itself has to be written. That state is a byte array inside the
+     * backend: private on LWJGL2, public on lwjgl3ify, and indexed differently on each -- by LWJGL key
+     * code on one and by SDL scancode on the other. The field is therefore found by name, which is safe
+     * because these are library classes that MCP never renames, and the index is found by setting one
+     * byte at a time and asking the backend whether {@code isKeyDown(42)} flipped. Neither lookup needs
+     * either backend's classes, which matters because this mod compiles against LWJGL2 alone.
+     *
+     * <p>
+     * All of it fails soft. If the array cannot be found, the warning below says so once and shift does
+     * nothing -- rather than the mod refusing to start, or a key getting stuck down.
+     */
+    private static final class ShiftKey {
+
+        /** Private on LWJGL2, public on lwjgl3ify; whichever exists is the one in use. */
+        private static final String[] FIELD_NAMES = { "keyDownBuffer", "sdlKeyPressedArray" };
+
+        private static Field arrayField;
+        private static int index = -1;
+        private static boolean resolved;
+        private static boolean unavailable;
+
+        private ShiftKey() {}
+
+        static void set(boolean down) {
+            if (!resolved) {
+                if (!Keyboard.isCreated()) {
+                    return; // too early to look; the next click will have what it needs
+                }
+                resolve();
+            }
+            if (unavailable) {
                 return;
             }
-            if (focusOwner instanceof GuiScrollingList && ControllerGtnhGuiBridge.forgeListsReadable()) {
-                GuiScrollingList list = (GuiScrollingList) focusOwner;
-                if (sameSpot && quick) {
-                    ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), true);
-                    lastClickMs = 0L; // a third press starts a fresh pair instead of reopening
-                    clickWasDown = down;
-                    return;
-                }
-                // The first press selects, so whatever the screen only shows for a selection is already
-                // there by the time the second press looks for it.
-                ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), false);
-                lastClickMs = now;
-                lastClickX = cursor.x();
-                lastClickY = cursor.y();
-                clickWasDown = down;
-                return;
+            try {
+                ((ByteBuffer) arrayField.get(null)).put(index, (byte) (down ? 1 : 0));
+            } catch (Throwable failed) {
+                unavailable = true;
+                com.controllergtnh.proxy.CommonProxy.log
+                    .warn("Shift-click will not work: the key state could not be written (" + failed + ")");
             }
+        }
+
+        private static void resolve() {
+            resolved = true;
+            for (String name : FIELD_NAMES) {
+                try {
+                    Field candidate = Keyboard.class.getDeclaredField(name);
+                    candidate.setAccessible(true);
+                    ByteBuffer keys = (ByteBuffer) candidate.get(null);
+                    if (keys == null) {
+                        continue;
+                    }
+                    int found = findIndex(keys);
+                    if (found >= 0) {
+                        arrayField = candidate;
+                        index = found;
+                        return;
+                    }
+                } catch (Throwable notThisBackend) {
+                    // The other backend's name, or a backend that refuses access. Try the next one.
+                }
+            }
+            unavailable = true;
+            com.controllergtnh.proxy.CommonProxy.log
+                .warn("Shift-click will not work: this input backend keeps its key state somewhere else.");
+        }
+
+        /** The byte that makes {@code isKeyDown(42)} true, set one at a time and put straight back. */
+        private static int findIndex(ByteBuffer keys) {
+            for (int i = 0; i < keys.limit(); i++) {
+                byte was = keys.get(i);
+                keys.put(i, (byte) 1);
+                boolean now = Keyboard.isKeyDown(SHIFT_KEY_CODE);
+                keys.put(i, was);
+                if (now) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+
+    /**
+     * Presses a row of whatever scrolling list has the focus, and reports whether it did.
+     *
+     * <p>
+     * Rows listen to their own mouse handling rather than to the screen's, so the injected click never
+     * reached them and they read as unselectable; the list is asked directly instead. A row consumes the
+     * press either way, so the caller must not also send it a plain click.
+     */
+    private boolean pressListRow(long now) {
+        boolean sameSpot = Math.abs(cursor.x() - lastClickX) <= 3 && Math.abs(cursor.y() - lastClickY) <= 3;
+        boolean quick = now - lastClickMs <= DOUBLE_CLICK_MS;
+        if (focusOwner instanceof GuiSlot) {
+            GuiSlot list = (GuiSlot) focusOwner;
+            if (sameSpot && quick) {
+                // Same row, pressed twice: open it. The list loads a world only on a double click, and a
+                // player pointing at a row with a stick should not have to press twice in quick
+                // succession to get there.
+                ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), true);
+                lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
+                return true;
+            }
+            // The first press selects. Without this nothing happened until the second press, and
+            // whatever the screen only shows for a selection was missing when the second one looked.
+            ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), false);
             lastClickMs = now;
             lastClickX = cursor.x();
             lastClickY = cursor.y();
-            heldButton = BUTTON_LEFT;
-            heldSinceMs = now;
-            ControllerGtnhGuiBridge.press(gui, cursor.x(), cursor.y(), heldButton);
-        } else if (down && heldButton >= 0) {
-            // Held and possibly moving: this is what drags a stack between slots.
-            ControllerGtnhGuiBridge.drag(gui, cursor.x(), cursor.y(), heldButton, now - heldSinceMs);
-        } else if (!down && clickWasDown && heldButton >= 0) {
-            ControllerGtnhGuiBridge.release(gui, cursor.x(), cursor.y(), heldButton);
-            heldButton = -1;
+            return true;
         }
-        clickWasDown = down;
+        if (focusOwner instanceof GuiScrollingList && ControllerGtnhGuiBridge.forgeListsReadable()) {
+            GuiScrollingList list = (GuiScrollingList) focusOwner;
+            if (sameSpot && quick) {
+                ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), true);
+                lastClickMs = 0L; // a third press starts a fresh pair instead of reopening
+                return true;
+            }
+            ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), false);
+            lastClickMs = now;
+            lastClickX = cursor.x();
+            lastClickY = cursor.y();
+            return true;
+        }
+        return false;
     }
 
     /**

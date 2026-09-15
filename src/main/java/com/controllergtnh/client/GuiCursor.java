@@ -11,9 +11,6 @@ package com.controllergtnh.client;
  */
 public final class GuiCursor {
 
-    /** GUI pixels travelled for one full trackpad sweep. */
-    public static final float PIXELS_PER_SWEEP = 900f;
-
     /**
      * GUI pixels per second at full stick deflection.
      *

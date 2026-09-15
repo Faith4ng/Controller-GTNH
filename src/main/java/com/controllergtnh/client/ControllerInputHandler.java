@@ -5,9 +5,6 @@ import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
-import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.Display;
-
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.api.DeviceBackend;
 import com.controllergtnh.config.ControllerSettings;
@@ -97,7 +94,14 @@ public final class ControllerInputHandler {
 
     @SubscribeEvent
     public void onClientTick(ClientTickEvent event) {
-        if (event.phase != Phase.START || !settings.enabled) {
+        if (event.phase != Phase.START) {
+            return;
+        }
+        if (!settings.enabled) {
+            // The mod can be switched off from its own config screen, and the pointer must not stay
+            // hidden behind that: an invisible arrow and a pad the player just turned off is a player
+            // with no way to reach anything.
+            guiNav.releasePointerCursor();
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
@@ -203,57 +207,12 @@ public final class ControllerInputHandler {
             seconds = 0.016f; // after a stall, do not lurch
         }
         if (inGui) {
-            capturePointer(mc);
             // Same reason as the camera: the pointer has to move on the frame. In focus mode this
             // returns immediately, because the pointer is placed on the focus by the tick instead.
             guiNav.updatePointer(mc, backend.state(), settings, seconds);
         } else {
             applyLook(mc, backend.state(), seconds);
         }
-    }
-
-    /**
-     * Hides the system arrow by capturing the mouse, which is the only mechanism available.
-     *
-     * <p>
-     * 1.7.10 has no cursor API and Minecraft deliberately does not grab the mouse in a GUI, so
-     * asking LWJGL to capture it is the one lever that hides the pointer. Minecraft itself releases
-     * it when the screen closes -- it grabs the mouse again for the world -- so nothing here ever
-     * calls setGrabbed(false), because doing that on the way out would unlock the camera.
-     *
-     * <p>
-     * Applied everywhere except one screen: Forge's config GUI is the way out of a controller that has
-     * stopped working, so its pointer is always left visible and reachable. Anywhere else a captured
-     * pointer is a nuisance at worst, because the pad can still drive every control on screen.
-     */
-    private void capturePointer(Minecraft mc) {
-        if (!settings.hidePointer || isConfigScreen(mc)) {
-            return;
-        }
-        if (!Display.isActive()) {
-            // The window is in the background, so whoever is using the mouse is using it elsewhere.
-            // A grabbed pointer is grabbed for the whole desktop, not just for this window, so
-            // release it here; the next frame of actual play grabs it straight back.
-            if (Mouse.isGrabbed() && mc.currentScreen != null) {
-                Mouse.setGrabbed(false);
-            }
-            return;
-        }
-        if (!Mouse.isGrabbed()) {
-            Mouse.setGrabbed(true);
-        }
-    }
-
-    /**
-     * True on Forge's config screen, which is deliberately exempt from pointer capture.
-     *
-     * <p>
-     * It is the one screen a player may need the real mouse on: turning the mod off from here is how a
-     * controller that has stopped cooperating gets fixed, and it is not somewhere to hide the pointer
-     * on a guess about whether the pad still works.
-     */
-    private static boolean isConfigScreen(Minecraft mc) {
-        return mc.currentScreen instanceof cpw.mods.fml.client.config.GuiConfig;
     }
 
     /**
