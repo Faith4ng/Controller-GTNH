@@ -8,6 +8,7 @@ import com.controllergtnh.client.BackendProvider;
 import com.controllergtnh.client.ControllerInputHandler;
 import com.controllergtnh.client.DevSignalBackend;
 import com.controllergtnh.client.TransportBackendProvider;
+import com.controllergtnh.client.menu.MenuEntryInjector;
 
 import cpw.mods.fml.client.event.ConfigChangedEvent;
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -56,6 +57,7 @@ public class ClientProxy extends CommonProxy {
         // cursor highlight silently never drew -- the listener existed, was annotated, and was never
         // called.
         MinecraftForge.EVENT_BUS.register(handler);
+        MinecraftForge.EVENT_BUS.register(new MenuEntryInjector());
         log.info("Controller input handler registered");
     }
 
