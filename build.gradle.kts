@@ -17,7 +17,7 @@ plugins {
 // round of fixes. The minor waits for a layout that has stopped moving -- one still being tuned
 // stays on the patch line, however much of it has changed.
 // ---------------------------------------------------------------------------------------
-version = "0.5.11"
+version = "0.5.12"
 
 // ---------------------------------------------------------------------------------------
 // Nested transport jar (docs/DECISIONS.md 十七/十八, docs/findings-JNA.md)
