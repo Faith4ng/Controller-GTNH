@@ -1,5 +1,8 @@
 package com.controllergtnh.client;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
 
@@ -48,6 +51,34 @@ public final class GameKeyInjector implements ButtonGate.Sink {
 
     private final KeyBinding[] bindings = new KeyBinding[SLOT_COUNT];
     private final ButtonGate gate = new ButtonGate(SLOT_COUNT);
+
+    /**
+     * Mirrors the debug config so one session can record exactly which keys this mod drives and
+     * with which codes. Set from the tick handler.
+     */
+    public boolean logInjections;
+
+    /**
+     * The boolean behind {@link KeyBinding#getIsKeyPressed()}, which is what the game reads for
+     * movement, sneak and sprint.
+     *
+     * <p>
+     * {@code KeyBinding.setKeyBindState} resolves the binding through a <b>static map keyed by key
+     * code</b>, and any mod that binds the same code overwrites the entry. NotEnoughItems ships
+     * A, S and D for its bookmarks, its overlay and the ore-dictionary copy, so every strafe we
+     * synthesised landed on a NEI binding and the player could only ever walk forward. That map is
+     * global, so it cannot be won back without breaking the other mod: writing the field the game
+     * actually reads is the only way through.
+     *
+     * <p>
+     * Found by shape rather than by name, because a reobfuscated runtime calls it
+     * {@code field_74537_a}. It is the only non-static boolean on the class.
+     */
+    private static final Field PRESSED = pressedField();
+
+    /** Resolved on first use: telling it apart from {@code keyCode} needs a binding to compare. */
+    private static Field pressTime;
+    private static boolean pressTimeProbed;
 
     /**
      * Set while the inventory key is being used to <i>close</i> a screen, until the player lets the
@@ -121,6 +152,36 @@ public final class GameKeyInjector implements ButtonGate.Sink {
     /** Apply everything sampled since the last commit. Call once per client tick. */
     public void commit() {
         gate.flush(this);
+        reassertHeld();
+    }
+
+    /**
+     * Re-press anything this mod is holding that something else has cleared.
+     *
+     * <p>
+     * {@code KeyBinding.unPressAllKeys()} runs whenever the game leaves in-game focus -- opening a
+     * screen does it, and so does alt-tabbing -- and a keyboard event clears whichever key it names.
+     * The gate only writes on an edge, so without this a direction held across one of those reads as
+     * released for as long as the stick stays deflected: the stick looks dead until the player lets
+     * go and pushes again.
+     */
+    private void reassertHeld() {
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            if (!gate.isApplied(i)) {
+                continue;
+            }
+            KeyBinding kb = bindings[i];
+            if (kb == null) {
+                continue;
+            }
+            int code = kb.getKeyCode();
+            if (code != 0 && !kb.getIsKeyPressed()) {
+                applyPressed(kb, true);
+                if (logInjections) {
+                    logInjection(i, true, code, true);
+                }
+            }
+        }
     }
 
     public void setInventorySuppressed(boolean suppressed) {
@@ -131,16 +192,16 @@ public final class GameKeyInjector implements ButtonGate.Sink {
      * Let one action go right now, without waiting for the next sample to notice.
      *
      * <p>
-     * Note what this cannot do: {@code KeyBinding.pressTime} is private and feeds the queue that
-     * Minecraft's {@code isPressed()} loops drain, so a press that was already queued cannot be
-     * recalled from here. The handler therefore decides to close a screen <i>before</i> sampling,
-     * so no press is queued in that tick at all, rather than trying to undo one afterwards.
+     * Note what this cannot do: {@code KeyBinding.pressTime} feeds the queue that Minecraft's
+     * {@code isPressed()} loops drain, so a press that was already queued cannot be recalled from
+     * here. The handler therefore decides to close a screen <i>before</i> sampling, so no press is
+     * queued in that tick at all, rather than trying to undo one afterwards.
      */
     public void release(int slot) {
         gate.sample(slot, false);
         KeyBinding kb = bindings[slot];
         if (kb != null && kb.getKeyCode() != 0) {
-            KeyBinding.setKeyBindState(kb.getKeyCode(), false);
+            applyPressed(kb, false);
         }
     }
 
@@ -150,9 +211,93 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         for (int i = 0; i < SLOT_COUNT; i++) {
             KeyBinding kb = bindings[i];
             if (kb != null && kb.getKeyCode() != 0) {
-                KeyBinding.setKeyBindState(kb.getKeyCode(), false);
+                applyPressed(kb, false);
             }
         }
+    }
+
+    private static Field pressedField() {
+        for (Field f : KeyBinding.class.getDeclaredFields()) {
+            if (f.getType() == boolean.class && !Modifier.isStatic(f.getModifiers())) {
+                try {
+                    f.setAccessible(true);
+                } catch (Throwable denied) {
+                    return null;
+                }
+                return f;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The two non-final int fields are {@code keyCode} and {@code pressTime}; the public getter
+     * says which is which. Needs a binding whose code is not zero to tell them apart.
+     */
+    private static Field pressTimeField(KeyBinding sample) {
+        if (pressTimeProbed) {
+            return pressTime;
+        }
+        Field keyCode = null;
+        Field candidate = null;
+        for (Field f : KeyBinding.class.getDeclaredFields()) {
+            if (f.getType() != int.class || Modifier.isStatic(f.getModifiers()) || Modifier.isFinal(f.getModifiers())) {
+                continue;
+            }
+            try {
+                f.setAccessible(true);
+                if (f.getInt(sample) == sample.getKeyCode()) {
+                    keyCode = f;
+                } else {
+                    candidate = f;
+                }
+            } catch (Throwable denied) {
+                return null;
+            }
+        }
+        if (keyCode == null || candidate == null) {
+            return null;
+        }
+        pressTime = candidate;
+        pressTimeProbed = true;
+        return pressTime;
+    }
+
+    /**
+     * Drives the state the game reads, without going through the code-keyed map.
+     *
+     * <p>
+     * Falls back to the public call if the field cannot be reached, which keeps the mod working on
+     * a runtime that hides it -- worse, because the collision is back, but not broken.
+     */
+    private static void applyPressed(KeyBinding kb, boolean value) {
+        if (PRESSED != null) {
+            try {
+                PRESSED.setBoolean(kb, value);
+                return;
+            } catch (Throwable ignored) {
+                // Fall through to the public path.
+            }
+        }
+        KeyBinding.setKeyBindState(kb.getKeyCode(), value);
+    }
+
+    /**
+     * Queues one press on the same object {@link #applyPressed} drives, because
+     * {@code KeyBinding.onTick} takes the same code-keyed detour and would queue it on whatever mod
+     * owns the code instead.
+     */
+    private static void applyRisingEdge(KeyBinding kb) {
+        Field f = pressTimeField(kb);
+        if (f != null) {
+            try {
+                f.setInt(kb, f.getInt(kb) + 1);
+                return;
+            } catch (Throwable ignored) {
+                // Fall through to the public path.
+            }
+        }
+        KeyBinding.onTick(kb.getKeyCode());
     }
 
     @Override
@@ -165,9 +310,45 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         if (code == 0) {
             return; // the player unbound this action; there is nothing to synthesise
         }
-        KeyBinding.setKeyBindState(code, pressed);
+        applyPressed(kb, pressed);
         if (pressed && risingEdge) {
-            KeyBinding.onTick(code);
+            applyRisingEdge(kb);
+        }
+        if (logInjections) {
+            logInjection(slot, pressed, code, false);
+        }
+    }
+
+    private static void logInjection(int slot, boolean pressed, int code, boolean reasserted) {
+        com.controllergtnh.proxy.CommonProxy.log.info(
+            "inject: " + slotName(
+                slot) + " pressed=" + pressed + " code=" + code + (reasserted ? " (reasserted)" : ""));
+    }
+
+    private static String slotName(int slot) {
+        switch (slot) {
+            case FORWARD:
+                return "forward";
+            case BACK:
+                return "back";
+            case STRAFE_LEFT:
+                return "left";
+            case STRAFE_RIGHT:
+                return "right";
+            case JUMP:
+                return "jump";
+            case SNEAK:
+                return "sneak";
+            case ATTACK:
+                return "attack";
+            case USE:
+                return "use";
+            case INVENTORY:
+                return "inventory";
+            case SPRINT:
+                return "sprint";
+            default:
+                return Integer.toString(slot);
         }
     }
 

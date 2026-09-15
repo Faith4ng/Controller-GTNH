@@ -143,6 +143,7 @@ public final class ControllerInputHandler {
         // press cannot be recalled once it is there.
         applyInventoryToggle(mc, s, guiOpen);
         keys.setInventorySuppressed(suppressInventory);
+        keys.logInjections = settings.logDiagnostics;
         keys.sample(s, settings, !guiOpen);
         keys.commit();
 
