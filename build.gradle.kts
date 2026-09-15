@@ -1,4 +1,7 @@
+import java.security.MessageDigest
 import java.util.zip.ZipFile
+
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
 plugins {
     id("com.gtnewhorizons.gtnhconvention")
@@ -88,3 +91,121 @@ val verifyTransportLayout = tasks.register("verifyTransportLayout") {
 }
 
 tasks.named("check") { dependsOn(verifyTransportLayout) }
+
+// spotlessApply rewrites the files spotlessCheck inspects, so the order between them has to be
+// explicit instead of left to the scheduler: `./gradlew spotlessApply build` has to apply first.
+tasks.named("spotlessCheck") { mustRunAfter("spotlessApply") }
+
+// ---------------------------------------------------------------------------------------
+// Handoff to the acceptance instance (docs/TOOLCHAIN.md 十一)
+//
+// tools/handoff.sh runs these two in order, and that pair is the whole of a test round. The bump
+// is its own invocation on purpose: the jar's name and the version GTNHGradle writes into
+// Tags.VERSION are both fixed while this script is evaluated, which happens before any task runs,
+// so a task that rewrote the version files afterwards would build under the version before last
+// and hand over a jar whose name does not match what is in it.
+// ---------------------------------------------------------------------------------------
+
+/** Mods folder of the instance used for acceptance testing; override for another machine. */
+val testModsDir: String = providers.gradleProperty("testModsDir")
+    .getOrElse(
+        "/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/" +
+            "Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods",
+    )
+
+// The helpers live inside the task actions rather than beside them: the configuration cache
+// refuses to serialize a reference back into the script, and a doLast that calls a script-level
+// fun captures exactly that.
+
+tasks.register("bumpPatch") {
+    description = "Bumps the patch version, in both files that pin it."
+    group = "distribution"
+    // Plain Files, because the configuration cache refuses to serialize a reference back into
+    // the script.
+    val propertiesFile = layout.projectDirectory.file("gradle.properties").asFile
+    val buildScriptFile = layout.projectDirectory.file("build.gradle.kts").asFile
+    doLast {
+        // [ \t] rather than \s: \s also matches the newline, which would swallow the blank
+        // line after the one being rewritten.
+        val declaredPattern = Regex("^modVersion[ \\t]*=[ \\t]*(\\S+)[ \\t]*$", RegexOption.MULTILINE)
+        val pinnedPattern = Regex("^version[ \\t]*=[ \\t]*\"[^\"]*\"[ \\t]*$", RegexOption.MULTILINE)
+
+        /** Rewrites the one line matching [pattern]; comments and blank lines are left alone. */
+        fun replaceTheLine(file: File, pattern: Regex, replacement: String) {
+            val text = file.readText()
+            val matches = pattern.findAll(text).count()
+            if (matches != 1) {
+                throw GradleException("expected one version line in " + file.name + ", found " + matches)
+            }
+            file.writeText(pattern.replace(text) { replacement })
+        }
+
+        val declared = declaredPattern.find(propertiesFile.readText())
+            ?.groupValues
+            ?.get(1)
+            ?: throw GradleException("modVersion is not set in gradle.properties")
+        val parts = declared.trim().split('.')
+        val patch = parts.getOrNull(2)?.toIntOrNull()
+        if (parts.size != 3 || patch == null) {
+            throw GradleException("version '$declared' is not major.minor.patch, so it cannot be bumped")
+        }
+        val next = "${parts[0]}.${parts[1]}.${patch + 1}"
+        replaceTheLine(propertiesFile, declaredPattern, "modVersion = $next")
+        replaceTheLine(buildScriptFile, pinnedPattern, "version = \"$next\"")
+        logger.lifecycle("version $declared -> $next  (commit it with the change it belongs to)")
+    }
+}
+
+// The reobfuscated jar is the one a player loads; `jar` produces the -dev build beside it.
+val reobfuscatedJar = tasks.named("reobfJar")
+val reobfuscatedJarFile = reobfuscatedJar.flatMap { (it as AbstractArchiveTask).archiveFile }
+
+tasks.register("deployToTest") {
+    description = "Formats, builds and tests, then copies the reobfuscated jar into the test instance."
+    group = "distribution"
+    val jarFile = reobfuscatedJarFile
+    val target = testModsDir
+    val staleJar = Regex("^" + Regex.escape(providers.gradleProperty("modId").get()) + "-.*\\.jar$")
+    dependsOn("spotlessApply", "build", reobfuscatedJar)
+    inputs.file(jarFile)
+    doLast {
+        fun sha256Of(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { stream ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        val source = jarFile.get().asFile
+        val modsDir = File(target)
+        if (!modsDir.isDirectory) {
+            throw GradleException(
+                "test mods folder is not there: " + modsDir +
+                    "\nPoint at it with -PtestModsDir=<the instance's mods folder>.",
+            )
+        }
+        // FML loads every jar in mods/, so an older build of this mod has to go rather than sit
+        // beside the new one. Nothing but this mod's own jars is touched.
+        modsDir.listFiles { file -> file.isFile && staleJar.matches(file.name) }.orEmpty().forEach { old ->
+            if (!old.delete()) {
+                throw GradleException("could not remove " + old + ", so the game would load two copies")
+            }
+            logger.lifecycle("removed the older " + old.name)
+        }
+        val deployed = File(modsDir, source.name)
+        source.copyTo(deployed, overwrite = true)
+        val expected = sha256Of(source)
+        val actual = sha256Of(deployed)
+        if (expected != actual) {
+            throw GradleException("the copy does not match the build: $expected out, $actual on disk")
+        }
+        logger.lifecycle("deployed " + source.name + "  sha256 " + expected.take(16) + "  ->  " + modsDir)
+        logger.lifecycle("restart the game: a mod jar is only read at launch")
+    }
+}
