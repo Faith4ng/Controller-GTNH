@@ -3,10 +3,12 @@ package com.controllergtnh.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiIngameMenu;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
 import com.controllergtnh.api.ControllerState;
 import com.controllergtnh.api.DeviceBackend;
+import com.controllergtnh.client.menu.RawInputSink;
 import com.controllergtnh.config.ControllerSettings;
 import com.controllergtnh.triton.TritonProtocol;
 
@@ -65,6 +67,9 @@ public final class ControllerInputHandler {
 
     private int hotbarRepeatCountdown;
 
+    /** Previous raw button bitmap, used to identify newly pressed physical buttons. */
+    private int prevButtons;
+
     /** Previous state of the inventory button, to catch the edge that closes a screen. */
     private boolean inventoryWasDown;
 
@@ -119,11 +124,20 @@ public final class ControllerInputHandler {
         ControllerState s = backend.state();
         diagnostics.record(s);
 
+        GuiScreen current = mc.currentScreen;
+        boolean capturesRaw = current instanceof RawInputSink;
+        if (capturesRaw) {
+            RawInputSink sink = (RawInputSink) current;
+            sink.acceptRawButtons(s.buttons, prevButtons);
+            sink.acceptRawAxes(s);
+        }
+        prevButtons = s.buttons;
+
         // Before sampling, not after: closing a screen must not queue an inventory press, because
         // the isPressed() loop that opens the inventory runs later in this same tick, and a queued
         // press cannot be recalled once it is there.
         applyInventoryToggle(mc, s, guiOpen);
-        keys.setInventorySuppressed(suppressInventory);
+        keys.setInventorySuppressed(suppressInventory || capturesRaw);
         keys.logInjections = settings.logDiagnostics;
         keys.sample(s, settings, !guiOpen);
         keys.commit();

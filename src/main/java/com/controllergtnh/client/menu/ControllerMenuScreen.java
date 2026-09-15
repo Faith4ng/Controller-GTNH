@@ -38,8 +38,11 @@ public final class ControllerMenuScreen extends GuiScreen {
         if (button.id == BACK_BUTTON && button.enabled) {
             Minecraft.getMinecraft()
                 .displayGuiScreen(parent);
+        } else if (button.id == LAYOUT_BUTTON && button.enabled) {
+            Minecraft.getMinecraft()
+                .displayGuiScreen(new ControllerLayoutScreen(this));
         }
-        // The three feature buttons are intentionally wired as no-ops in phase 0.
+        // Settings and Bindings stay unwired until their screens exist.
     }
 
     @Override
