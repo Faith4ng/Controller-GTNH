@@ -1,6 +1,6 @@
 # 手柄菜单移植方案（Controllable → Controller-GTNH）
 
-> **状态：方案，尚未实现。** 实现完成后本文应并入 `docs/ARCHITECTURE.md` 的 GUI 章节，按仓库约定不保留"实现偏离说明"。
+> **状态：阶段 0、1 已实现（模组 0.7.6–0.7.24），阶段 2–6 未实现。** 实现完成后本文应并入 `docs/ARCHITECTURE.md` 的 GUI 章节，按仓库约定不保留"实现偏离说明"。
 >
 > 参考对象：Controllable 0.11.2（MC 1.12.2，`controllable-0.11.2-1.12.2.jar`）。
 > 平台基线：Forge 1.7.10-10.13.4.1614。本文所有平台事实均来自本仓库可直接复核的来源，出处标注在 §2。
@@ -266,19 +266,21 @@ CLICK_LEFT_PAD 0x04000000   CLICK_RIGHT_PAD 0x00400000
 
 **不要重复列** `BTN_RIGHT_SMALL`/`BTN_LEFT_SMALL`（`TritonIds.java:126-127`，它们分别是 VIEW/MENU 的别名）。
 
-### 5.2 图集 `assets/controllergtnh/textures/gui/menu.png`
+### 5.2 绘制层 `MenuAtlas`
 
-**必须自画**（原版是 Xbox 形状，本模组是 Steam Controller 2026）。要求：
+**当前直接绘制，不用贴图。** 面板是 `LayoutGeometry.PANEL_MAP` 的字符图（76×44 格、每格 4 显示像素），按键是圆盘／扁圆／圆角卡片等图元，三态（`State.NORMAL/HOVERED/ACTIVE`）只换颜色不换形状。
 
-| 区域 | 内容 |
-|---|---|
-| 手柄底图 | 一块，用于 Layout 屏拉伸绘制（沿用 190×120 的观感） |
-| 每个面板图标的 3 行 | 普通 / 按下·选中 / 悬停，同一列竖排——三态靠 v 偏移，不换纹理 |
-| 入口按钮图标 | 20×20 两行（普通、悬停） |
-| 缺映射感叹号 | 4×15 |
-| 扳手（摇杆设置入口） | 16×16 |
-| 解绑（绑定列表删除） | 16×16 |
-| 扳机条与摇杆帽 | 各一块，供模拟量绘制 |
+| 区域 | 状态 | 内容 |
+|---|---|---|
+| 手柄底图 | 已实现 | `PANEL_MAP` 字符图，面板 304×176（`TEXTURE_W/H × SCALE`）；字符语义：`.` 透明、`B/b/d` 机身、`G/g/h` 握把、`T/t` 触控板、`P` 牌底、`S` strip 底（当前未用）、`D` 方向键十字 |
+| 面板图标三态 | 已实现 | 图元直接绘制，`State` 取色 |
+| 入口按钮图标 | 已实现（阶段 0） | 20×20，普通／悬停 |
+| 缺映射感叹号 | 阶段 2 | 4×15 |
+| 解绑（绑定列表删除） | 阶段 4 | 16×16 |
+| 扳手（摇杆设置入口） | 阶段 6 | 16×16 |
+| 扳机条与摇杆帽 | 已实现 | `drawTriggerBar` / `drawStickCap` |
+
+三个尚未落地的图标仍在图元与自画图集 `assets/controllergtnh/textures/gui/menu.png` 之间选（原版是 Xbox 形状，本模组是 Steam Controller 2026）。
 
 ### 5.3 `LayoutGeometry`
 
@@ -286,21 +288,31 @@ CLICK_LEFT_PAD 0x04000000   CLICK_RIGHT_PAD 0x00400000
 
 ```java
 public final class LayoutGeometry {
-    public static final int PANEL_W = 190;
-    public static final int PANEL_H = 120;
-    public static final int SCALE = 5;
+    public static final int TEXTURE_W = 38;      // 几何单位：38×22 纹理格
+    public static final int TEXTURE_H = 22;
+    public static final int SCALE = 8;           // 1 纹理格 = 8 显示像素
+    public static final int PANEL_W = TEXTURE_W * SCALE;   // 304
+    public static final int PANEL_H = TEXTURE_H * SCALE;   // 176
+
+    public static final int CELLS_PER_UNIT = 2;                     // 像素图比几何格细一倍
+    public static final int PIXEL_SIZE = SCALE / CELLS_PER_UNIT;   // 4
+    public static final int MAP_W = TEXTURE_W * CELLS_PER_UNIT;    // 76
+    public static final int MAP_H = TEXTURE_H * CELLS_PER_UNIT;    // 44
+
+    public static final String[] PANEL_MAP = { /* 76×44 字符图 */ };
 
     public static final class Hit {
-        public final PhysicalButton input;
-        public final int x, y;          // 纹理空间，绘制时 ×SCALE
-        public final int u, v, w, h;    // menu.png 里的图标
+        public final PhysicalButton button;
+        public final int x, y, w, h;    // 纹理格空间，绘制时 ×SCALE
     }
 
-    public static final Hit[] HITS = { /* 按自画底图逐行填 */ };
+    public static final Hit[] HITS = { /* 24 条，含 6 张 strip 卡片 */ };
 
-    public static final int TRIGGER_L_ANCHOR_X, TRIGGER_L_ANCHOR_Y;
-    public static final int STICK_L_ANCHOR_X,   STICK_L_ANCHOR_Y;
-    // …右扳机、右摇杆同
+    public static final int STICK_BOX = 5;
+    public static final int PAD_X_LEFT = 6, PAD_X_RIGHT = 16, PAD_Y = 9, PAD_W = 8, PAD_H = 8;
+    public static final int EXIT_RING_RADIUS = 10, EXIT_RING_TICKS = 20, EXIT_RING_TICK_SIZE = 2;
+    public static final int TRIGGER_*_ANCHOR_X/Y;  // 左右扳机条锚点
+    public static final int STICK_*_ANCHOR_X/Y;    // 左右摇杆锚点
 }
 ```
 
@@ -317,15 +329,20 @@ public final class LayoutGeometry {
 
 ### 6.2 `ControllerLayoutScreen`
 
-- 持有 `parent`、`working`（别名层副本）、`pendingPhysical`（等待输入的目标，-1 = 不在等待态）。
-- `initGui()`：
-  - 每个 `LayoutGeometry.HITS` 元素一个自绘 `GuiButton`（`ControllerIconButton` 的变体）→ 自动获得焦点导航；
-  - `Save` / `Reset` / `Cancel`（`100×20`，y = `h-32`，x = `w/2-154/-50/+54`）；
-  - 扳手 `ImageButton` 在面板右下 → `ControllerStickScreen`。
-- `drawScreen`：面板 → 各图标三态 → 标题 → 说明文字 → 若在等待态则全屏渐变遮罩 + 居中提示后 `return`；否则画悬停 tooltip（`Button: <物理键名>` / `Mapped: <逻辑位名>` / `Click to change mapping...`）。
-- 摇杆帽按 `ControllerState.stickLeft/Right` 实时位移，未按下时上浮数个像素。
-- `acceptRawButtons(int buttons, int prevButtons)`：由输入短路调用；`pendingPhysical >= 0` 时取最低置位的新按下位，执行 `RemapEdit.apply(working, physical, logical)`，清等待态。
-- `acceptRawAxes(ControllerState)`：等待态下检测扳机越过阈值（本屏别名层只处理位，因此这里仅提示"该输入不能作为别名目标"或直接忽略——**取忽略，并在提示文案里说明**）。
+**已实现（阶段 1）**
+
+- 屏打开期间**独占手柄**：`capturesRawInput()` 为真时输入处理器提前 `return`，焦点导航、菜单／背包开关、快捷栏切换、按键注入与触觉全部停摆；屏内自绘实时输入（`drawLiveInput` 画在 `super.drawScreen` 之后，摇杆帽不会被图标盖住）。
+- 退出是**长按 B 三秒**（`HoldToExit` 纯逻辑类 + `EXIT_RING_*` 画进度环），ESC 直接回 `parent`。单按 B 不退出：B 同时是下一个屏的返回手势。
+- 图标按钮 `enabled = false` 且不可聚焦，只作命中判定；按键高亮由 `HITS` 命中 + `MenuAtlas.drawIcon` 三态负责。
+- 面板 304×176（`TEXTURE_W/H × SCALE`），命中矩形在 38×22 纹理格空间；十字键像素集与四条方向键命中框逐格判等（测试保证）。
+
+**待加（阶段 2）**
+
+- 持有 `working`（别名层副本）、`pendingPhysical`（等待输入的目标，-1 = 不在等待态）。
+- `Save` / `Reset` / `Cancel`（`100×20`，y = `h-32`，x = `w/2-154/-50/+54`）；扳手 `ImageButton` 在面板右下 → `ControllerStickScreen`（阶段 6）。
+- `drawScreen`：若在等待态则全屏渐变遮罩 + 居中提示后 `return`；否则画悬停 tooltip（`Button: <物理键名>` / `Mapped: <逻辑位名>` / `Click to change mapping...`）。
+- `acceptRawButtons(int buttons, int prevButtons)`：`pendingPhysical >= 0` 时取最低置位的新按下位，执行 `RemapEdit.apply(working, physical, logical)`，清等待态。
+- `acceptRawAxes(ControllerState)`：等待态下检测扳机越过阈值——本屏别名层只处理位，**取忽略，并在提示文案里说明**。
 - `Save`：`settings.applyLayout(working)` + 一次性写盘 + 回 `parent`；`Reset`：`working = 恒等`；`Cancel`：直接回 `parent`。
 - `keyTyped`：等待态下第一次 ESC 只取消等待；否则回 `parent`。
 - **感叹号含义**：该物理键的别名目标逻辑位没有被任何动作槽位引用（白按）。
@@ -382,15 +399,23 @@ prevButtons = s.buttons;
 
 新增字段 `private int prevButtons;`（边沿用，仿 `applyMenuToggle` 的 `menuWasDown` 模式，`ControllerInputHandler.java:329-351`）。
 
-**世界动作**不需要额外短路：`keys.sample(s, settings, !guiOpen)` 里 `guiOpen = mc.currentScreen != null`，所以任何屏打开时世界动作本就全停。**只有 `INVENTORY` 例外**——它故意无视 `allowMovement`（关背包用的是同一个键），因此在原始输入屏上要额外抑制：
+**占有手柄**（阶段 1 已实现）：`capturesRaw` 为真时提前 `return`，整条 GUI 链路让位给屏自己驱动：
 
 ```java
-keys.setInventorySuppressed(suppressInventory || capturesRaw);   // 等待输入时 Y 不得开背包
-keys.sample(s, settings, !guiOpen);
-keys.commit();
+if (capturesRaw) {
+    applyMenuToggle(mc, s, guiOpen, true);
+    keys.setInventorySuppressed(true);
+    keys.sample(ControllerState.EMPTY, settings, false);   // 释放进屏前就按住的键
+    keys.commit();
+    look.reset();
+    guiNav.trackOnly(s);
+    return;
+}
 ```
 
-**`guiNav.update(...)` 必须照旧执行**（它在 `keys.commit()` 之后）：焦点导航、A 点击、L1 跳区、B→ESC 全都在那里。早先「短路后 `return`」的写法会把它一并跳过，于是这两屏上 d-pad 走不动图标、B 也退不出去——而决策 B 恰恰是靠它接管交互的。
+**边沿状态要跟踪而不是清零**：`GuiNavigator.reset()` 会清掉 `escapeWasDown/clickWasDown/rightWasDown`，于是长按 B 退出后仍按住的那一下会被下一个屏读成新按下、再退一层。`trackOnly(s)` 只更新边沿不触发动作，这是那段"连退两层"的修复。
+
+**世界动作**不需要额外短路：`keys.sample(s, settings, !guiOpen)` 里 `guiOpen = mc.currentScreen != null`，所以任何屏打开时世界动作本就全停。**只有 `INVENTORY` 例外**——它故意无视 `allowMovement`（关背包用的是同一个键），因此非独占的原始输入屏仍要额外抑制（`setInventorySuppressed`）。
 
 `GameKeyInjector.sample()` 里 6 个非移动槽位改为查表：
 
@@ -443,11 +468,11 @@ gate.sample(SPRINT,    allowMovement && (map.matches(SPRINT, s, cfg)
 
 ## 9. 阶段划分与验收
 
-| 阶段 | 内容 | 验收标准 |
-|---|---|---|
-| **0** | `MenuText` + `ControllerIconButton` + `onInitGui` 注入 + hub 空壳（4 按钮 + 返回） | 选项屏出现图标，位置紧贴 `Controls…` 右侧、同水平；悬停变色；点进 hub；d-pad 可跳焦点、A 触发、B/Esc 回选项屏 |
-| **1** | 图集 + `PhysicalButton` + `LayoutGeometry` + Layout 屏绘制（无交互） | 逐个按物理键，图上对应图标变按下态；摇杆/扳机有实时位移；悬停 tooltip 正常；未绑定物理键显示感叹号 |
-| **2** | 别名层 `RemapEdit` + Layout 屏等待输入 + Save/Reset/Cancel + cfg 读写 | 点图标 → 按物理键 → 别名生效并在重启后保留；Reset 只改内存；Cancel 丢弃；ESC 第一次取消等待、第二次返回 |
+| 阶段 | 状态 | 内容 | 验收标准 |
+|---|---|---|---|
+| **0** | ✅ 0.7.6 | `MenuText` + `ControllerIconButton` + `onInitGui` 注入 + hub 空壳（4 按钮 + 返回） | 选项屏出现图标，位置紧贴 `Controls…` 右侧、同水平；悬停变色；点进 hub；d-pad 可跳焦点、A 触发、B/Esc 回选项屏 |
+| **1** | ✅ 0.7.24 | 绘制层 + `PhysicalButton` + `LayoutGeometry` + Layout 屏实时输入；**另含**屏内独占输入与长按 B 三秒退出 | 逐个按物理键，图上对应图标变按下态；摇杆／扳机有实时位移；屏打开期间世界与 GUI 动作不泄漏；长按 B 退出且不连退两层 |
+| **2** | ☐ | 别名层 `RemapEdit` + Layout 屏等待输入 + Save/Reset/Cancel + cfg 读写 | 点图标 → 按物理键 → 别名生效并在重启后保留；Reset 只改内存；Cancel 丢弃；ESC 第一次取消等待、第二次返回 |
 | **3** | 动作层 `LayoutMapping` + `GameKeyInjector` 接线（此时靠手改 cfg 验证） | 手改 `bindings.jump=logical:0x2` 后 B 键真的跳；`sprintOnStickEdge`、关屏 A 抑制、关背包 Y 三条旧行为不回归 |
 | **4** | `ControllerBindingsScreen` | 列表分类正确；点行进等待、按物理键写入；右键解绑；`Reset Binds` 回默认；改动落 cfg |
 | **5** | `ControllerOptionsScreen` + `ControllerSettings.save()` | 每个滑条都能用 d-pad 左右调整（走 `GuiSlider` 路径）；`Done` 写盘；`assistedCursor` 等开关即时生效 |
@@ -486,7 +511,7 @@ gate.sample(SPRINT,    allowMovement && (map.matches(SPRINT, s, cfg)
 |---|---|
 | `LayoutMappingTest` | 两层求值：别名归一、多源并集、轴向阈值边界；`logical:0x…` / `axis:x@0.85` 的编码往返（`parse(encode(m)) == m`）；脏输入回默认不抛 |
 | `RemapEditTest` | `apply`/`toggle` 的冲突清理、还原默认、幂等性 |
-| `LayoutGeometryTest` | 命中矩形互不重叠、都落在面板矩形内、每个 `PhysicalButton` 至多一个图标（**可替代人工目检**） |
+| `LayoutGeometryTest` | 命中矩形互不重叠、都落在面板矩形内、每个 `PhysicalButton` 至多一个图标；字符图 44×76、合法字符集、逐行镜像（方向键十字豁免）、strip 区全透明、正面命中框中心落在非空格上；十字键像素集 = 四条方向键命中框 ∪ 中心 2×2；四方向命中框与 ABXY 四条互为镜像（**可替代人工目检**） |
 
 风格约束：`LayoutMapping` / `RemapEdit` / `LayoutGeometry` 全无 Minecraft 依赖；Minecraft 类型只留在各 `*Screen`；类注释英文、工具类 `final class` + 私有构造、**用匿名内部类不用 lambda**（jabel Java 8 字节码约定）。
 

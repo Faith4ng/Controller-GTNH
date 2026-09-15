@@ -237,15 +237,15 @@ public final class MenuAtlas {
         if (button == PhysicalButton.VIEW || button == PhysicalButton.MENU) {
             int centerX = x + w / 2;
             int centerY = y + h / 2;
-            drawOval(centerX, centerY, 6, 4, outline);
-            drawOval(centerX, centerY, 5, 3, color);
+            drawPill(centerX, centerY, 13, 8, outline);
+            drawPill(centerX, centerY, 11, 6, color);
             return;
         }
         if (button == PhysicalButton.QAM) {
             int centerX = x + w / 2;
             int centerY = y + h / 2;
-            drawOvalPixels(centerX, centerY, 18, 10, outline);
-            drawOvalPixels(centerX, centerY, 16, 8, color);
+            drawPill(centerX, centerY, 18, 10, outline);
+            drawPill(centerX, centerY, 16, 8, color);
             return;
         }
         if (isFaceButton(button) || button == PhysicalButton.STICK_LEFT_PRESS
@@ -328,31 +328,15 @@ public final class MenuAtlas {
         }
     }
 
-    /** Draw a filled ellipse of the supplied radii in GUI pixels. */
-    public static void drawOval(int cx, int cy, int rx, int ry, int color) {
-        if (rx <= 1 || ry <= 1) {
-            Gui.drawRect(cx - rx, cy - ry, cx + rx + 1, cy + ry + 1, color);
-            return;
-        }
-        long rySquared = (long) ry * ry;
-        long rxSquared = (long) rx * rx;
-        for (int row = -ry; row < ry; row++) {
-            long dy = row;
-            long numerator = rxSquared * (rySquared - dy * dy);
-            int halfWidth = (int) Math.sqrt((double) numerator / rySquared);
-            Gui.drawRect(cx - halfWidth, cy + row, cx + halfWidth + 1, cy + row + 1, color);
-        }
-    }
-
-    private static void drawOvalPixels(int cx, int cy, int width, int height, int color) {
+    /** Draw a filled stadium: a rectangle capped by a semicircle at each end. */
+    public static void drawPill(int cx, int cy, int width, int height, int color) {
+        int radius = height / 2;
         int left = cx - width / 2;
         int top = cy - height / 2;
-        int ellipseCenterX = left + width / 2;
         for (int row = 0; row < height; row++) {
-            double normalizedY = (2.0 * row + 1.0 - height) / height;
-            double vertical = Math.max(0.0, 1.0 - normalizedY * normalizedY);
-            int halfWidth = (int) Math.ceil(width * Math.sqrt(vertical) / 2.0);
-            Gui.drawRect(ellipseCenterX - halfWidth, top + row, ellipseCenterX + halfWidth, top + row + 1, color);
+            double dy = row + 0.5 - height / 2.0;
+            int bulge = (int) Math.round(Math.sqrt(Math.max(0.0, (double) radius * radius - dy * dy)));
+            Gui.drawRect(left + radius - bulge, top + row, left + width - radius + bulge, top + row + 1, color);
         }
     }
 
