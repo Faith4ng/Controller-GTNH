@@ -13,10 +13,6 @@ import com.controllergtnh.api.ControllerState;
 /** Displays the controller layout and the latest raw input snapshot. */
 public final class ControllerLayoutScreen extends GuiScreen implements RawInputSink {
 
-    /* The inputs the current hardcoded mapping reads; the binding screens replace this lookup. */
-    private static final PhysicalButton[] CURRENTLY_MAPPED_INPUTS = { PhysicalButton.A, PhysicalButton.X,
-        PhysicalButton.R1, PhysicalButton.Y, PhysicalButton.STICK_LEFT_PRESS };
-
     private final GuiScreen parent;
     private final HoldToExit exitHold = new HoldToExit(3000L);
     private final List<LayoutIconButton> iconButtons = new ArrayList<LayoutIconButton>();
@@ -33,7 +29,7 @@ public final class ControllerLayoutScreen extends GuiScreen implements RawInputS
         iconButtons.clear();
         for (int i = 0; i < LayoutGeometry.HITS.length; i++) {
             LayoutGeometry.Hit hit = LayoutGeometry.HITS[i];
-            LayoutIconButton button = new LayoutIconButton(i, hit, !isMapped(hit.button), panelX(), panelY());
+            LayoutIconButton button = new LayoutIconButton(i, hit, !hit.button.mapped, panelX(), panelY());
             iconButtons.add(button);
             buttonList.add(button);
         }
@@ -133,7 +129,7 @@ public final class ControllerLayoutScreen extends GuiScreen implements RawInputS
         for (int i = 0; i < iconButtons.size(); i++) {
             LayoutIconButton button = iconButtons.get(i);
             if (button.contains(mouseX, mouseY)) {
-                String status = isMapped(LayoutGeometry.HITS[i].button) ? MenuText.MAPPED : MenuText.UNUSED;
+                String status = LayoutGeometry.HITS[i].button.mapped ? MenuText.MAPPED : MenuText.UNUSED;
                 func_146283_a(
                     Collections.singletonList(LayoutGeometry.HITS[i].button.label + " - " + status),
                     mouseX + 12,
@@ -177,12 +173,4 @@ public final class ControllerLayoutScreen extends GuiScreen implements RawInputS
         return (rawButtons & button.bit) != 0;
     }
 
-    private static boolean isMapped(PhysicalButton button) {
-        for (int i = 0; i < CURRENTLY_MAPPED_INPUTS.length; i++) {
-            if (CURRENTLY_MAPPED_INPUTS[i] == button) {
-                return true;
-            }
-        }
-        return false;
-    }
 }

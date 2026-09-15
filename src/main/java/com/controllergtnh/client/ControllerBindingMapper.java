@@ -20,15 +20,15 @@ import com.controllergtnh.triton.TritonProtocol;
  *
  * <p>
  * Default mapping, chosen to match what an Xbox-style player already expects rather than
- * what is cheapest to implement. Paddles, D-pad and QAM are intentionally unassigned here:
- * they belong to the remap layer and to GUI navigation.
+ * what is cheapest to implement. Paddles and QAM are intentionally unassigned here; the D-pad,
+ * shoulders and face buttons also have GUI navigation paths outside this mapper.
  *
  * <pre>
- *   left stick      walk / strafe        (Y negated: SDL reports stick Y down-positive)
- *   A               jump                 B  (unassigned; B used to sneak)
- *   X / R1          use / place          R2       attack (by trigger travel)
- *   L2              sneak                Y  inventory, opens and closes
- *   L3 or outer ring  sprint             Menu  pause menu (handled outside this class)
+ *   left stick       walk / strafe        (Y negated: SDL reports stick Y down-positive)
+ *   A                jump                 B        back / escape in GUIs
+ *   X / R1           use / place          R2       attack (by trigger travel)
+ *   L2               sneak                Y        inventory, opens and closes
+ *   L3 or outer ring sprint               right small button  pause menu (handled outside this class)
  * </pre>
  */
 final class ControllerBindingMapper {
