@@ -9,6 +9,7 @@ import com.controllergtnh.client.focus.adapter.ContainerSlotAdapter;
 import com.controllergtnh.client.focus.adapter.CreativeScreenAdapter;
 import com.controllergtnh.client.focus.adapter.ForgeConfigAdapter;
 import com.controllergtnh.client.focus.adapter.ForgeListAdapter;
+import com.controllergtnh.client.focus.adapter.TextFieldAdapter;
 import com.controllergtnh.client.focus.adapter.VanillaListAdapter;
 
 /** Ordered adapter registry shared by the independent tick-time focus and frame-time snap scans. */
@@ -31,12 +32,14 @@ public final class UiNodeRegistry {
         List<ScreenAdapter> defaults = new ArrayList<ScreenAdapter>();
         // Equal-distance ties preserve this order: buttons, slots, vanilla rows/row controls, then
         // Forge rows. Config lists are a specialised vanilla-list stage and must precede Forge lists.
+        // Opt-in text fields stay last so enabling them cannot change ties between established nodes.
         defaults.add(new ButtonAdapter());
         defaults.add(new ContainerSlotAdapter());
         defaults.add(new VanillaListAdapter());
         defaults.add(new ForgeConfigAdapter());
         defaults.add(new ForgeListAdapter());
         defaults.add(new CreativeScreenAdapter());
+        defaults.add(new TextFieldAdapter());
         adapters = Collections.unmodifiableList(defaults);
     }
 

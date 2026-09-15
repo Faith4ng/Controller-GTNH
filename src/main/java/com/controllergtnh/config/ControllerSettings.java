@@ -72,6 +72,8 @@ public final class ControllerSettings {
      * of steering a free pointer. Off falls back to the pointer and its snapping.
      */
     public boolean focusNavigation = true;
+    /** Let focus navigation include visible vanilla 1.7.10 text fields. */
+    public boolean focusTextFields = false;
     public boolean invertLookY = false;
     /** Use the right trackpad for look even when the IMU is streaming. */
     public boolean preferTrackpadLook = true;
@@ -95,12 +97,19 @@ public final class ControllerSettings {
      * button when a {@code guiFactory} is declared, and that screen needs a Configuration).
      */
     private static Configuration shared;
+    private static ControllerSettings sharedSettings;
 
     public static Configuration sharedConfiguration() {
         return shared;
     }
 
+    /** The live settings object reloaded by the config screen's Done event. */
+    public static ControllerSettings sharedSettings() {
+        return sharedSettings;
+    }
+
     public void load() {
+        sharedSettings = this;
         Configuration cfg;
         if (shared == null) {
             // The constructor reads the file, creating it with defaults if it is not there yet.
@@ -196,6 +205,12 @@ public final class ControllerSettings {
                 true,
                 "Move a highlight from button to button and slot to slot with the right stick, the way a console game does. Off returns to a free-moving pointer.")
                 .getBoolean(true);
+            focusTextFields = cfg.get(
+                CAT_LOOK,
+                "focusTextFields",
+                false,
+                "Include visible vanilla text fields in focus navigation. Disabled by default; Minecraft 1.7.10 exposes visibility but not whether a text field is enabled.")
+                .getBoolean(false);
             snapRadius = cfg.get(
                 CAT_LOOK,
                 "snapRadius",
