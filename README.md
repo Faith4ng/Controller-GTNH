@@ -94,7 +94,8 @@ MIT（见 `LICENSE`）。
 | **现代化（首选）** | `GTNewHorizons/ExampleMod1.7.10` 的 **starter.zip**（⚠️ `GTNHModTemplate` 不存在；也不要 clone ExampleMod 仓库本身） | Gradle 9.3.1 + **JDK 25** + RetroFuturaGradle/GTNHGradle，`enableModernJavaSyntax=jabel` → Java 8 字节码 |
 | vanilla | 手写 FG 工程 | JDK 8 + Gradle **4.4.1** + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack） |
 
-2026-09-15 起，日常流程为：**WSL 侧开发、构建、测试**（`./gradlew spotlessApply build` + `./gradlew test`），产物投放到 **Windows 侧的轻量 Prism 主测试实例**。**不使用 Gradle 开发客户端**（`runClient25`）——同配置下它在这台机器上只有约 23fps，而 Prism 实例约 100fps。细节见 `docs/TOOLCHAIN.md` §十一。
+2026-09-15 起，日常流程为：**WSL 侧开发、构建、测试、部署**（一条命令 `tools/handoff.sh`：跳 patch
+版本号 + 格式化 + 构建 + 121 个测试 + 投放产物），产物落在 **Windows 侧的轻量 Prism 主测试实例**。**不使用 Gradle 开发客户端**（`runClient25`）——同配置下它在这台机器上只有约 23fps，而 Prism 实例约 100fps。细节见 `docs/TOOLCHAIN.md` §十一。
 
 - Forge `10.13.4.1614`（1.7.10，下载页仍在线）；Mixin 经 **UniMixins**
 - 1.7.10 自带依赖（已核实）：`org.lwjgl.lwjgl:lwjgl:2.9.1`、`net.java.jinput:jinput:2.0.5`（含三平台 natives）

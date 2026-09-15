@@ -68,7 +68,8 @@ plugins {
 
 但**产物版本不来自 git**：`build.gradle.kts` 显式声明 `version`，`gradle.properties` 同值声明
 `modVersion`，两处注释写明了理由——git 推导会拿"构建之前的那个 commit"给人命名，拿到测试 jar 的人
-无从判断手里是哪一版。现在改为：每轮修复 bump patch，形态变化 bump minor。
+无从判断手里是哪一版。规则：**每轮修复 bump patch；minor 等布局定下来再升**——还在调的布局一律
+留在 patch 线上。`./gradlew bumpPatch` 就是做这件事的，见 §十一。
 
 ## 五、对 D5（双基线）的**具体后果**
 
@@ -218,18 +219,25 @@ if (configuration.relocateShadowedDependencies) {                            // 
 ### 迭代循环
 
 ```bash
-# WSL：构建并部署到主测试实例
 cd /home/oyxl/Projects/Controller-GTNH
-./gradlew spotlessApply build
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
-DST="/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods"
-rm -f "$DST"/controllergtnh-*.jar                    # FML 会同时加载两个版本，必须先清旧
-cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
+tools/handoff.sh          # 跳 patch 版本号 + spotlessApply + build + test + 部署
 ```
 
-`spotlessApply` 必须在 `build` 前执行，否则 `:spotlessJavaCheck` 会红。`test` 包含 **121 个**纯 JVM
-测试（11 个测试类），不需要 Minecraft 或手柄。产物是 `build/libs/controllergtnh-<version>.jar`，
-版本在 `build.gradle.kts` 显式声明。然后在 PrismLauncher 启动主测试实例。
+它做两件事：`./gradlew bumpPatch`（把 `gradle.properties` 的 `modVersion` 与 `build.gradle.kts`
+的 `version` 一起 +1），然后 `./gradlew spotlessApply build deployToTest`（初始化、编译、**121 个**
+纯 JVM 测试、把 reobf 产物拷进实例的 `mods/`，并删掉那里的旧版本——FML 会把 `mods/` 里每个 jar 都
+加载）。
+
+**为什么是两个 invocation**：jar 的名字和写进 `Tags.VERSION` 的版本号都在**配置阶段**就定了，而
+配置在任何任务跑之前就结束；所以把 bump 做成同一个 invocation 里的任务，构建出来的是**上一个**
+版本号。两个任务可以单独跑：`./gradlew bumpPatch` / `./gradlew deployToTest`。
+
+`deployToTest` 在拷完会校验目标 sha256 与产物一致，不一致就失败。目标目录可用
+`-PtestModsDir=<路径>` 覆盖（默认值在 `build.gradle.kts` 里），所以换机器只需换这一个参数。
+
+`spotlessApply` 与 `spotlessCheck` 的先后是显式声明的（`mustRunAfter`），不靠调度顺序。产物是
+`build/libs/controllergtnh-<version>.jar`（reobf，玩家加载的那个）；同名的 `-dev.jar` 是开发用。
+然后到 PrismLauncher 启动主测试实例。
 
 主线仓库是 **GitHub private**：`https://github.com/Faith4ng/Controller-GTNH`（`origin`）。`v0.0.1` tag
 是 GTNHGradle 硬性要求的存在性占位 tag，**不是 mod 版本**——真正的版本号来自 `build.gradle.kts`

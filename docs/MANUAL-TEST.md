@@ -8,27 +8,25 @@
 
 ## 零、怎么把这一版送进游戏
 
-**不要在 WSL 里启动 MC client。** 本机 WSL 工作目录是 `/home/oyxl/Projects/Controller-GTNH`。先构建并跑完纯 JVM 单元测试：
+**不要在 WSL 里启动 MC client。** 本机 WSL 工作目录是 `/home/oyxl/Projects/Controller-GTNH`。
+
+`tools/handoff.sh` 一次做完：跳 patch 版本号、`spotlessApply`、`build`（含 **121 个**纯 JVM 测试，
+不需要 Minecraft 或硬件）、部署到 Windows 的**主测试实例**（轻量 Java 25 + lwjgl3ify）：
 
 ```bash
 cd /home/oyxl/Projects/Controller-GTNH
-./gradlew spotlessApply build
-./gradlew test
+tools/handoff.sh
 ```
 
-`spotlessApply` 必须先执行，否则 `:spotlessJavaCheck` 会红。单元测试共 **121 个**，不需要
-Minecraft 或硬件。当前版本在 `build.gradle.kts` 显式声明，然后把主 jar 部署到 Windows 的
-**主测试实例**（轻量 Java 25 + lwjgl3ify）：
+它会删掉实例 `mods/` 里本 mod 的旧 jar，再拷入新产物并校验 sha256——FML 会把 `mods/` 里每个 jar 都
+加载，两个版本同时在场是不行的。目标目录默认为下面这个路径，可用 `-PtestModsDir=<路径>` 覆盖：
 
-```bash
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
-DST="/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods"
-rm -f "$DST"/controllergtnh-*.jar          # FML 会同时加载两个版本，必须先清旧
-cp "build/libs/controllergtnh-$VERSION.jar" "$DST/"
+```text
+/mnt/c/Users/user/AppData/Roaming/PrismLauncher/instances/Controller-GTNH-Lightweight-Java25-0.5.1/.minecraft/mods
 ```
 
-该目标路径已从 WSL **实测可写**。以上包含用户名 `user` 的路径是本机布局；其他人必须
-替换成自己的 PrismLauncher 安装位置。
+该路径已从 WSL **实测可写**。以上包含用户名 `user` 的路径是本机布局；其他人必须替换成自己的
+PrismLauncher 安装位置。
 
 部署后到 Windows 打开 PrismLauncher，启动 **`Controller-GTNH-Lightweight-Java25-0.5.1`**，
 按本文开头的方法启用假后端，进入世界后从 §一逐项验收。
