@@ -30,8 +30,9 @@ import cpw.mods.fml.client.config.GuiConfigEntries;
  * Vanilla {@link GuiSlot} rows and independently focusable controls embedded in extended rows.
  *
  * <p>
- * A world, server, resource-pack or language row is neither a screen button nor a container slot.
- * Without this adapter the controls below such a list are reachable, but there is no way into it.
+ * Scrolling lists are the third kind of thing a pad has to reach, and the easiest to forget: a world
+ * in the world list is not a button and not a slot, so without this adapter the only reachable
+ * controls on that screen are the buttons underneath it -- and there is no way into a world.
  */
 public final class VanillaListAdapter implements ScreenAdapter {
 

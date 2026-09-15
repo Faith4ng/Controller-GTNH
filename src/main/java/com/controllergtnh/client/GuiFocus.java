@@ -77,8 +77,11 @@ public final class GuiFocus {
         if (vertical) {
             // Up and down move between rows, and a row is what matters -- not which node is nearest.
             // From a wide button, the pair of narrow buttons directly below it must win even though a
-            // full-width button two rows down is closer to being straight ahead. Rows also have to be
-            // genuinely apart, or a nearly-level button far to the side becomes "the row above".
+            // full-width button two rows down is closer to being straight ahead: that is what a person
+            // sees, and skipping the pair was reported from the menu screen.
+            //
+            // Rows also have to be genuinely apart, or a nearly-level button far to the side becomes
+            // "the row above".
             float sourceLeft = fromX - Math.abs(fromWidth) / 2f;
             float sourceRight = fromX + Math.abs(fromWidth) / 2f;
             boolean hasOverlappingCandidate = false;

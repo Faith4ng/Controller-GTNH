@@ -240,11 +240,11 @@ public final class ControllerInputHandler {
      * demonstration is repeatable without ever looping.
      */
     private void driveDevScript(boolean guiOpen, boolean inWorld) {
-        if (!DevSignalBackend.class.isInstance(backend)) {
+        if (!(backend instanceof DevSignalBackend)) {
             devScriptCouldRun = false;
             return;
         }
-        DevSignalBackend dev = DevSignalBackend.class.cast(backend);
+        DevSignalBackend dev = (DevSignalBackend) backend;
         boolean couldRun = inWorld && !guiOpen;
         if (!couldRun) {
             dev.stop();

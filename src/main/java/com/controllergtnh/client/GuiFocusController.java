@@ -85,8 +85,16 @@ final class GuiFocusController {
             return;
         }
         if (!focusPlaced) {
-            // First tick does not also take a step. Menus begin at their reading-order top, while
-            // containers remain grids and retain nearest-the-middle placement.
+            // First tick on this screen, and the focus does not move on this tick: a screen that has
+            // just opened should not also take a step.
+            //
+            // A menu opens on its topmost control, which is where the eye already is -- Back to Game
+            // on the pause menu, Singleplayer on the title screen. "Nearest the middle" was the rule
+            // before, and it put the pause menu's focus on Open to LAN, because the exact centre of
+            // that screen is empty space and Open to LAN is the closest row to it.
+            //
+            // Containers have no top to read from -- a chest's slots are a grid, not a list -- so they
+            // keep the old rule and start in the middle.
             UiNode start = GuiContainer.class.isInstance(gui)
                 ? GuiFocus.nearest(collector.targets(), gui.width / 2f, gui.height / 2f)
                 : GuiFocus.topmost(collector.targets());
