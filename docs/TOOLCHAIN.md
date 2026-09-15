@@ -68,8 +68,19 @@ plugins {
 
 但**产物版本不来自 git**：`build.gradle.kts` 显式声明 `version`，`gradle.properties` 同值声明
 `modVersion`，两处注释写明了理由——git 推导会拿"构建之前的那个 commit"给人命名，拿到测试 jar 的人
-无从判断手里是哪一版。规则：**每轮修复 bump patch；minor 等布局定下来再升**——还在调的布局一律
-留在 patch 线上。`./gradlew bumpPatch` 就是做这件事的，见 §十一。
+无从判断手里是哪一版。版本按三档推进，**每档谁拍板是明确的**：
+
+| 档 | 什么时候升 | 谁定 | 怎么执行 |
+|---|---|---|---|
+| patch | 一轮修复：改行为、修 bug，不动已承诺的操作契约 | 工具自动，不必问人 | `tools/handoff.sh`（自带 `bumpPatch`），或单跑 `./gradlew bumpPatch` |
+| minor | 一轮定稿：布局定型，或新增/重做一块能感知到的能力，旧操作方式仍然有效 | **AI 会话全权拍板**，在汇报里说明理由 | `tools/handoff.sh minor` / `./gradlew bumpMinor` |
+| major | 破坏性变更：`controllergtnh.cfg` 项改名或删除（旧配置失效）、按键语义变到需要重新学、放弃某个基线（LWJGL2 或 lwjgl3ify 之一） | **AI 只能提议，人类拍板** | `./gradlew bumpMajor -PhumanApproved`（`handoff.sh major` 同理） |
+
+抬一位时低位的数字归零（0.5.15 + minor = 0.6.0）。`bumpMajor` 缺 `-PhumanApproved` 直接失败且不改
+文件——那道闸挡的是"没人点头就抬 major"，不挡人。git 提交与 tag / push 仍按仓库约定：由用户口令
+触发（见仓库根 `AGENTS.md`）。
+
+改这张表时，`AGENTS.md` 里的副本要一起改：那个文件是给 AI 会话看的操作约定，本§是做法与理由。
 
 ## 五、对 D5（双基线）的**具体后果**
 
@@ -190,7 +201,7 @@ if (configuration.relocateShadowedDependencies) {                            // 
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| **WSL** | `/home/oyxl/Projects/Controller-GTNH` | 编辑、`spotlessApply build`、**121 个**纯 JVM 单元测试 |
+| **WSL** | `/home/oyxl/Projects/Controller-GTNH` | 编辑、`spotlessApply build`、**131 个**纯 JVM 单元测试 |
 | **轻量 Prism（主测试）** | 实例 `Controller-GTNH-Lightweight-Java25-0.5.1` | 手感、行为、GUI、真手柄验证 |
 | **完整 GTNH** | `GT_New_Horizons_2.9.0-beta-2_Java_17-25` | 发布前整合包冲突验证（启动慢，不常用） |
 
@@ -221,16 +232,17 @@ if (configuration.relocateShadowedDependencies) {                            // 
 ```bash
 cd /home/oyxl/Projects/Controller-GTNH
 tools/handoff.sh          # 跳 patch 版本号 + spotlessApply + build + test + 部署
+tools/handoff.sh minor    # 同上，但跳 minor（布局、功能定稿的那一轮）
 ```
 
-它做两件事：`./gradlew bumpPatch`（把 `gradle.properties` 的 `modVersion` 与 `build.gradle.kts`
-的 `version` 一起 +1），然后 `./gradlew spotlessApply build deployToTest`（初始化、编译、**121 个**
-纯 JVM 测试、把 reobf 产物拷进实例的 `mods/`，并删掉那里的旧版本——FML 会把 `mods/` 里每个 jar 都
-加载）。
+它做两件事：`./gradlew bumpPatch`（或 `bumpMinor`；把 `gradle.properties` 的 `modVersion` 与 `build.gradle.kts`
+的 `version` 一起抬一位，低位的数字归零），然后 `./gradlew spotlessApply build deployToTest`（初始化、编译、
+**131 个**纯 JVM 测试、把 reobf 产物拷进实例的 `mods/`，并删掉那里的旧版本——FML 会把 `mods/` 里
+每个 jar 都加载）。
 
 **为什么是两个 invocation**：jar 的名字和写进 `Tags.VERSION` 的版本号都在**配置阶段**就定了，而
 配置在任何任务跑之前就结束；所以把 bump 做成同一个 invocation 里的任务，构建出来的是**上一个**
-版本号。两个任务可以单独跑：`./gradlew bumpPatch` / `./gradlew deployToTest`。
+版本号。每一步也可以单独跑：`./gradlew bumpPatch` / `./gradlew bumpMinor` / `./gradlew deployToTest`。
 
 `deployToTest` 在拷完会校验目标 sha256 与产物一致，不一致就失败。目标目录可用
 `-PtestModsDir=<路径>` 覆盖（默认值在 `build.gradle.kts` 里），所以换机器只需换这一个参数。
@@ -241,7 +253,7 @@ tools/handoff.sh          # 跳 patch 版本号 + spotlessApply + build + test +
 
 主线仓库是 **GitHub private**：`https://github.com/Faith4ng/Controller-GTNH`（`origin`）。`v0.0.1` tag
 是 GTNHGradle 硬性要求的存在性占位 tag，**不是 mod 版本**——真正的版本号来自 `build.gradle.kts`
-的显式 `version`（见 §四）。
+的显式 `version`（见 §四）；定一个版本时另打 `v<version>` tag 作为发布标记。
 
 ### 实例布局
 

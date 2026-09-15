@@ -17,7 +17,7 @@ plugins {
 // round of fixes. The minor waits for a layout that has stopped moving -- one still being tuned
 // stays on the patch line, however much of it has changed.
 // ---------------------------------------------------------------------------------------
-version = "0.5.12"
+version = "0.6.0"
 
 // ---------------------------------------------------------------------------------------
 // Nested transport jar (docs/DECISIONS.md 十七/十八, docs/findings-JNA.md)
@@ -117,44 +117,70 @@ val testModsDir: String = providers.gradleProperty("testModsDir")
 // refuses to serialize a reference back into the script, and a doLast that calls a script-level
 // fun captures exactly that.
 
-tasks.register("bumpPatch") {
-    description = "Bumps the patch version, in both files that pin it."
-    group = "distribution"
-    // Plain Files, because the configuration cache refuses to serialize a reference back into
-    // the script.
-    val propertiesFile = layout.projectDirectory.file("gradle.properties").asFile
-    val buildScriptFile = layout.projectDirectory.file("build.gradle.kts").asFile
-    doLast {
-        // [ \t] rather than \s: \s also matches the newline, which would swallow the blank
-        // line after the one being rewritten.
-        val declaredPattern = Regex("^modVersion[ \\t]*=[ \\t]*(\\S+)[ \\t]*$", RegexOption.MULTILINE)
-        val pinnedPattern = Regex("^version[ \\t]*=[ \\t]*\"[^\"]*\"[ \\t]*$", RegexOption.MULTILINE)
-
-        /** Rewrites the one line matching [pattern]; comments and blank lines are left alone. */
-        fun replaceTheLine(file: File, pattern: Regex, replacement: String) {
-            val text = file.readText()
-            val matches = pattern.findAll(text).count()
-            if (matches != 1) {
-                throw GradleException("expected one version line in " + file.name + ", found " + matches)
+/**
+ * The version is pinned in two files, so raising it is a task of its own. [level] is the position to
+ * raise: 2 for a round of fixes, 1 for a round that settles a layout or closes out a feature, 0 for a
+ * release that breaks something the mod used to promise. The positions below the one raised go back
+ * to zero, so 0.5.15 plus a minor is 0.6.0.
+ *
+ * [needsHuman] marks the levels a model may only propose: those refuse to run unless a person passed
+ * `-PhumanApproved` on the command line. See AGENTS.md.
+ */
+fun registerBump(taskName: String, level: Int, what: String, needsHuman: Boolean = false) {
+    val approved = providers.gradleProperty("humanApproved").isPresent
+    tasks.register(taskName) {
+        description = "Bumps the " + what + " version, in both files that pin it."
+        group = "distribution"
+        // Plain Files, because the configuration cache refuses to serialize a reference back into
+        // the script.
+        val propertiesFile = layout.projectDirectory.file("gradle.properties").asFile
+        val buildScriptFile = layout.projectDirectory.file("build.gradle.kts").asFile
+        doLast {
+            if (needsHuman && !approved) {
+                throw GradleException(
+                    "a " + what + " version is a person's call: rerun with -PhumanApproved once you agree",
+                )
             }
-            file.writeText(pattern.replace(text) { replacement })
-        }
+            // [ \t] rather than \s: \s also matches the newline, which would swallow the blank
+            // line after the one being rewritten.
+            val declaredPattern = Regex("^modVersion[ \\t]*=[ \\t]*(\\S+)[ \\t]*$", RegexOption.MULTILINE)
+            val pinnedPattern = Regex("^version[ \\t]*=[ \\t]*\"[^\"]*\"[ \\t]*$", RegexOption.MULTILINE)
 
-        val declared = declaredPattern.find(propertiesFile.readText())
-            ?.groupValues
-            ?.get(1)
-            ?: throw GradleException("modVersion is not set in gradle.properties")
-        val parts = declared.trim().split('.')
-        val patch = parts.getOrNull(2)?.toIntOrNull()
-        if (parts.size != 3 || patch == null) {
-            throw GradleException("version '$declared' is not major.minor.patch, so it cannot be bumped")
+            /** Rewrites the one line matching [pattern]; comments and blank lines are left alone. */
+            fun replaceTheLine(file: File, pattern: Regex, replacement: String) {
+                val text = file.readText()
+                val matches = pattern.findAll(text).count()
+                if (matches != 1) {
+                    throw GradleException("expected one version line in " + file.name + ", found " + matches)
+                }
+                file.writeText(pattern.replace(text) { replacement })
+            }
+
+            val declared = declaredPattern.find(propertiesFile.readText())
+                ?.groupValues
+                ?.get(1)
+                ?: throw GradleException("modVersion is not set in gradle.properties")
+            val parts = declared.trim().split('.')
+            val numbers = parts.map { it.toIntOrNull() }
+            if (numbers.size != 3 || numbers.any { it == null }) {
+                throw GradleException("version '$declared' is not major.minor.patch, so it cannot be bumped")
+            }
+            val bumped = numbers.map { it!! }.toMutableList()
+            bumped[level] = bumped[level] + 1
+            for (lower in level + 1 until bumped.size) {
+                bumped[lower] = 0
+            }
+            val next = bumped.joinToString(".")
+            replaceTheLine(propertiesFile, declaredPattern, "modVersion = $next")
+            replaceTheLine(buildScriptFile, pinnedPattern, "version = \"$next\"")
+            logger.lifecycle("version $declared -> $next  (commit it with the change it belongs to)")
         }
-        val next = "${parts[0]}.${parts[1]}.${patch + 1}"
-        replaceTheLine(propertiesFile, declaredPattern, "modVersion = $next")
-        replaceTheLine(buildScriptFile, pinnedPattern, "version = \"$next\"")
-        logger.lifecycle("version $declared -> $next  (commit it with the change it belongs to)")
     }
 }
+
+registerBump("bumpPatch", 2, "patch")
+registerBump("bumpMinor", 1, "minor")
+registerBump("bumpMajor", 0, "major", needsHuman = true)
 
 // The reobfuscated jar is the one a player loads; `jar` produces the -dev build beside it.
 val reobfuscatedJar = tasks.named("reobfJar")

@@ -77,7 +77,7 @@ Minecraft **1.7.10 / Forge** 的游戏手柄支持 mod，首发目标设备为 *
 | E7 JNA 隔离 | **CLOSED**——隔离 hid4java、共享游戏侧 JNA |
 | mod 代码 | 协议层 / 嵌套传输 / 按键注入 / 视角手势 / GUI 指针与焦点导航 / 配置界面 均已落地 |
 
-`./gradlew check` green，**121 个单元测试全过**。开发流程 = **WSL 侧构建与单测 + Windows 侧 PrismLauncher 测试**（主测试实例为轻量 Java 25 实例，见 `docs/TOOLCHAIN.md` §十一）。
+`./gradlew check` green，**131 个单元测试全过**。开发流程 = **WSL 侧构建与单测 + Windows 侧 PrismLauncher 测试**（主测试实例为轻量 Java 25 实例，见 `docs/TOOLCHAIN.md` §十一）。
 
 **承诺范围：只承诺做到 T1（MVP）**；T2/T3 各为独立可停点。个人项目，无维护承诺——协议逆向自 SDL，Valve 固件更新可能随时破坏兼容性。
 
@@ -95,7 +95,7 @@ MIT（见 `LICENSE`）。
 | vanilla | 手写 FG 工程 | JDK 8 + Gradle **4.4.1** + `com.github.GTNewHorizons:ForgeGradle:1.2.11`（JitPack） |
 
 2026-09-15 起，日常流程为：**WSL 侧开发、构建、测试、部署**（一条命令 `tools/handoff.sh`：跳 patch
-版本号 + 格式化 + 构建 + 121 个测试 + 投放产物），产物落在 **Windows 侧的轻量 Prism 主测试实例**。**不使用 Gradle 开发客户端**（`runClient25`）——同配置下它在这台机器上只有约 23fps，而 Prism 实例约 100fps。细节见 `docs/TOOLCHAIN.md` §十一。
+版本号 + 格式化 + 构建 + 131 个测试 + 投放产物；首参写 `minor` 则跳 minor 版本），产物落在 **Windows 侧的轻量 Prism 主测试实例**。**不使用 Gradle 开发客户端**（`runClient25`）——同配置下它在这台机器上只有约 23fps，而 Prism 实例约 100fps。细节见 `docs/TOOLCHAIN.md` §十一。
 
 - Forge `10.13.4.1614`（1.7.10，下载页仍在线）；Mixin 经 **UniMixins**
 - 1.7.10 自带依赖（已核实）：`org.lwjgl.lwjgl:lwjgl:2.9.1`、`net.java.jinput:jinput:2.0.5`（含三平台 natives）
