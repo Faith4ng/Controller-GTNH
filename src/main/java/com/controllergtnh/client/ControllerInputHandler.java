@@ -240,11 +240,11 @@ public final class ControllerInputHandler {
      * demonstration is repeatable without ever looping.
      */
     private void driveDevScript(boolean guiOpen, boolean inWorld) {
-        if (!(backend instanceof DevSignalBackend)) {
+        if (!DevSignalBackend.class.isInstance(backend)) {
             devScriptCouldRun = false;
             return;
         }
-        DevSignalBackend dev = (DevSignalBackend) backend;
+        DevSignalBackend dev = DevSignalBackend.class.cast(backend);
         boolean couldRun = inWorld && !guiOpen;
         if (!couldRun) {
             dev.stop();
@@ -496,7 +496,9 @@ public final class ControllerInputHandler {
             // undone immediately and the button appears to only ever open inventories.
             suppressInventory = true;
             keys.release(GameKeyInjector.INVENTORY);
-            ControllerGtnhGuiBridge.close(mc);
+            if (mc.currentScreen != null && mc.thePlayer != null) {
+                mc.thePlayer.closeScreen();
+            }
         }
         if (!down) {
             suppressInventory = false;
@@ -549,8 +551,8 @@ public final class ControllerInputHandler {
                 + round(s.padRightPressure)
                 + ")");
         buttonsSinceLastLog = 0;
-        if (backend instanceof TritonBackend) {
-            TritonBackend t = (TritonBackend) backend;
+        if (TritonBackend.class.isInstance(backend)) {
+            TritonBackend t = TritonBackend.class.cast(backend);
             com.controllergtnh.proxy.CommonProxy.log.info(
                 "triton: " + t.stream()
                     .diagnostics() + " battery=" + t.batteryLevel() + "% imu=" + t.isImuEnabled());

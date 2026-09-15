@@ -50,6 +50,12 @@ dependencies {
     // (docs/DECISIONS.md D7). If the GTNH convention already provides JUnit, drop this line.
     testImplementation("junit:junit:4.13.2")
 
+    // GUI tests need to load Minecraft's screen classes, and mere class loading reaches LWJGL:
+    // GuiScreen's static initialiser builds a RenderItem, which builds a RenderBlocks, which calls
+    // Minecraft.getMinecraft(). Without this the JVM stops at NoClassDefFoundError: LWJGLException
+    // before any assertion runs. Test scope only -- nothing here reaches the mod jar or the game.
+    testImplementation("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209")
+
     transportLib("org.hid4java:hid4java:0.8.0")
     transportLib("net.java.dev.jna:jna:5.16.0")
 

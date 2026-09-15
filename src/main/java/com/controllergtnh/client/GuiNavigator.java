@@ -5,6 +5,7 @@ import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiScreen;
 
 import com.controllergtnh.api.ControllerState;
+import com.controllergtnh.client.focus.UiRole;
 import com.controllergtnh.config.ControllerSettings;
 
 /**
@@ -25,7 +26,7 @@ public final class GuiNavigator {
 
     private final GuiTargetCollector collector = new GuiTargetCollector();
     private final GuiFocusController focus = new GuiFocusController(collector);
-    private final GuiPointerController pointer = new GuiPointerController();
+    private final GuiPointerController pointer = new GuiPointerController(collector);
     private final GuiClickDispatcher clicks = new GuiClickDispatcher();
 
     private GuiScreen screen;
@@ -52,7 +53,7 @@ public final class GuiNavigator {
             pointer.dragWithPad(mc, current, s, cfg);
             pointer.syncToFocus(mc, current, focus.placed(), focus.x(), focus.y());
         }
-        clicks.handleClick(current, s, pointer.cursor(), focus.owner());
+        clicks.handleClick(current, s, pointer.cursor(), focus.node());
         clicks.handleEscape(current, s);
         if (!cfg.focusNavigation) {
             // The d-pad scrolls the creative list directly in pointer mode. In focus mode the same
@@ -106,7 +107,7 @@ public final class GuiNavigator {
             return;
         }
         if (focus.placed()) {
-            if (focus.isSlot()) {
+            if (focus.role() == UiRole.SLOT) {
                 GuiHighlightRenderer.drawSlotFocus(focus.x(), focus.y(), focus.width(), focus.height());
             } else {
                 GuiHighlightRenderer.drawButtonFocus(focus.x(), focus.y(), focus.width(), focus.height());

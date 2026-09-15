@@ -1,18 +1,12 @@
 package com.controllergtnh.client;
 
-import java.util.List;
-
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.ControllerGtnhGuiBridge;
-import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.inventory.ControllerGtnhContainerBridge;
-import net.minecraft.client.gui.inventory.GuiContainer;
-import net.minecraft.inventory.Slot;
 
 import org.lwjgl.input.Mouse;
 
 import com.controllergtnh.api.ControllerState;
+import com.controllergtnh.client.focus.RectSink;
 import com.controllergtnh.config.ControllerSettings;
 import com.controllergtnh.triton.TritonProtocol;
 
@@ -63,6 +57,41 @@ final class GuiPointerController {
 
     private final GuiCursor cursor = new GuiCursor();
     private final GuiPointerPlatform platform = new GuiPointerPlatform();
+    private final GuiTargetCollector collector;
+
+    /** Mutable accumulator behind the visitor; no candidate objects are allocated per render frame. */
+    private float scanRadius;
+    private float scanBestDistance;
+    private float scanBestX;
+    private float scanBestY;
+    private boolean scanFound;
+    private final RectSink snapVisitor = new RectSink() {
+
+        @Override
+        public void accept(float left, float top, float width, float height) {
+            float targetX = left + width / 2f;
+            float targetY = top + height / 2f;
+            float distance = distanceTo(targetX, targetY);
+            if (distance < scanBestDistance) {
+                scanBestDistance = distance;
+                scanBestX = targetX;
+                scanBestY = targetY;
+                snapLeft = left;
+                snapTop = top;
+                snapWidth = width;
+                snapHeight = height;
+                scanFound = true;
+            }
+        }
+    };
+
+    GuiPointerController() {
+        this(new GuiTargetCollector());
+    }
+
+    GuiPointerController(GuiTargetCollector collector) {
+        this.collector = collector;
+    }
 
     private boolean padTracked;
     private float lastPadX;
@@ -201,73 +230,16 @@ final class GuiPointerController {
         if (radius <= 0f) {
             return false;
         }
-        float bestX = 0f;
-        float bestY = 0f;
-        float bestLeft = 0f;
-        float bestTop = 0f;
-        float bestWidth = 0f;
-        float bestHeight = 0f;
-        float bestDist = radius;
-        boolean found = false;
-
-        List<GuiButton> buttons = ControllerGtnhGuiBridge.buttons(gui);
-        if (buttons != null) {
-            for (int i = 0; i < buttons.size(); i++) {
-                GuiButton button = buttons.get(i);
-                if (button == null || !button.visible) {
-                    continue;
-                }
-                float tx = button.xPosition + button.width / 2f;
-                float ty = button.yPosition + button.height / 2f;
-                float dist = distanceTo(tx, ty);
-                if (dist < bestDist) {
-                    bestDist = dist;
-                    bestX = tx;
-                    bestY = ty;
-                    bestLeft = button.xPosition;
-                    bestTop = button.yPosition;
-                    bestWidth = button.width;
-                    bestHeight = button.height;
-                    found = true;
-                }
-            }
-        }
-
-        if (gui instanceof GuiContainer) {
-            GuiContainer container = (GuiContainer) gui;
-            int left = ControllerGtnhContainerBridge.left(container);
-            int top = ControllerGtnhContainerBridge.top(container);
-            List<?> slots = container.inventorySlots.inventorySlots;
-            for (int i = 0; i < slots.size(); i++) {
-                Object entry = slots.get(i);
-                if (!(entry instanceof Slot)) {
-                    continue;
-                }
-                Slot slot = (Slot) entry;
-                // A slot is sixteen pixels square, so its centre is eight in from both edges.
-                float tx = left + slot.xDisplayPosition + 8f;
-                float ty = top + slot.yDisplayPosition + 8f;
-                float dist = distanceTo(tx, ty);
-                if (dist < bestDist) {
-                    bestDist = dist;
-                    bestX = tx;
-                    bestY = ty;
-                    bestLeft = left + slot.xDisplayPosition;
-                    bestTop = top + slot.yDisplayPosition;
-                    bestWidth = 16f;
-                    bestHeight = 16f;
-                    found = true;
-                }
-            }
-        }
-
-        if (found) {
-            snapLeft = bestLeft;
-            snapTop = bestTop;
-            snapWidth = bestWidth;
-            snapHeight = bestHeight;
-        }
-        return found && cursor.pullTowards(bestX, bestY, radius, SNAP_STRENGTH, dtSeconds, gui.width, gui.height);
+        scanRadius = radius;
+        scanBestDistance = scanRadius;
+        scanBestX = 0f;
+        scanBestY = 0f;
+        scanFound = false;
+        // Focus nodes are rebuilt per tick, while this geometry-only pass runs every rendered frame.
+        // Sharing one collection would make moving and scrolling geometry stale at one frequency.
+        collector.visitSnap(gui, snapVisitor);
+        return scanFound
+            && cursor.pullTowards(scanBestX, scanBestY, radius, SNAP_STRENGTH, dtSeconds, gui.width, gui.height);
     }
 
     private float distanceTo(float tx, float ty) {

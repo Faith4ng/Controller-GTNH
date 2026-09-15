@@ -3,15 +3,14 @@ package com.controllergtnh.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ControllerGtnhGuiBridge;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.GuiSlot;
-import net.minecraft.client.gui.inventory.ControllerGtnhCreativeScroll;
 
 import org.lwjgl.input.Keyboard;
 
 import com.controllergtnh.api.ControllerState;
+import com.controllergtnh.client.focus.UiAction;
+import com.controllergtnh.client.focus.UiNode;
+import com.controllergtnh.client.focus.adapter.CreativeScreenAdapter;
 import com.controllergtnh.triton.TritonProtocol;
-
-import cpw.mods.fml.client.GuiScrollingList;
 
 final class GuiClickDispatcher {
 
@@ -48,8 +47,9 @@ final class GuiClickDispatcher {
     private boolean scrollDownWasDown;
     private int scrollRepeatCountdown;
     private boolean reportedScrollUnavailable;
+    private final CreativeScreenAdapter creative = new CreativeScreenAdapter();
 
-    void handleClick(GuiScreen gui, ControllerState s, GuiCursor cursor, Object focusOwner) {
+    void handleClick(GuiScreen gui, ControllerState s, GuiCursor cursor, UiNode focusedNode) {
         long now = Minecraft.getSystemTime();
         boolean left = leftButtonDown(s);
         boolean right = (s.buttons & TritonProtocol.BTN_X) != 0;
@@ -71,7 +71,7 @@ final class GuiClickDispatcher {
                     heldButton = -1;
                 }
             } else if (left && !clickWasDown) {
-                if (!pressListRow(now, cursor, focusOwner)) {
+                if (!activateFocusedNode(gui, now, cursor, focusedNode)) {
                     lastClickMs = now;
                     lastClickX = cursor.x();
                     lastClickY = cursor.y();
@@ -108,56 +108,42 @@ final class GuiClickDispatcher {
      * reached them and they read as unselectable; the list is asked directly instead. A row consumes the
      * press either way, so the caller must not also send it a plain click.
      */
-    private boolean pressListRow(long now, GuiCursor cursor, Object focusOwner) {
+    private boolean activateFocusedNode(GuiScreen gui, long now, GuiCursor cursor, UiNode focusedNode) {
+        if (focusedNode == null) {
+            return false;
+        }
         boolean sameSpot = Math.abs(cursor.x() - lastClickX) <= 3 && Math.abs(cursor.y() - lastClickY) <= 3;
         boolean quick = now - lastClickMs <= DOUBLE_CLICK_MS;
-        if (focusOwner instanceof GuiSlot) {
-            GuiSlot list = (GuiSlot) focusOwner;
-            if (sameSpot && quick) {
-                // Same row, pressed twice: open it. The list loads a world only on a double click, and a
-                // player pointing at a row with a stick should not have to press twice in quick
-                // succession to get there.
-                ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), true);
-                lastClickMs = 0L; // a third press starts a fresh pair instead of reloading
-                return true;
-            }
-            // The first press selects. Without this nothing happened until the second press, and
-            // whatever the screen only shows for a selection was missing when the second one looked.
-            ControllerGtnhGuiBridge.activateListEntry(list, cursor.x(), cursor.y(), false);
+        boolean doubleClick = sameSpot && quick;
+        UiAction action = new UiAction(gui, cursor.x(), cursor.y(), BUTTON_LEFT, 0L, doubleClick);
+        if (!focusedNode.activate(action)) {
+            return false;
+        }
+        if (doubleClick) {
+            // A third press starts a fresh pair instead of reopening or reloading the same row.
+            lastClickMs = 0L;
+        } else {
+            // The first press selects immediately, so controls exposed only after selection exist for
+            // the next press. List nodes own their specialised dispatch; ordinary mouse lifecycle stays here.
             lastClickMs = now;
             lastClickX = cursor.x();
             lastClickY = cursor.y();
-            return true;
         }
-        if (focusOwner instanceof GuiScrollingList && ControllerGtnhGuiBridge.forgeListsReadable()) {
-            GuiScrollingList list = (GuiScrollingList) focusOwner;
-            if (sameSpot && quick) {
-                ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), true);
-                lastClickMs = 0L; // a third press starts a fresh pair instead of reopening
-                return true;
-            }
-            ControllerGtnhGuiBridge.forgeActivate(list, cursor.x(), cursor.y(), false);
-            lastClickMs = now;
-            lastClickX = cursor.x();
-            lastClickY = cursor.y();
-            return true;
-        }
-        return false;
+        return true;
     }
 
     /**
      * D-pad scrolls the creative item list. Vanilla only reacts to wheel events, which cannot be
-     * synthesised, so this drives the list through its own scroll method instead
-     * (see {@link ControllerGtnhCreativeScroll}).
+     * synthesised, so this drives the list through its screen adapter instead.
      */
     void handleScroll(GuiScreen gui, ControllerState s) {
         boolean up = (s.buttons & TritonProtocol.BTN_DPAD_UP) != 0;
         boolean down = (s.buttons & TritonProtocol.BTN_DPAD_DOWN) != 0;
-        if (!ControllerGtnhCreativeScroll.isScrollable(gui) || up == down) {
+        if (!creative.supports(gui) || up == down) {
             scrollUpWasDown = false;
             scrollDownWasDown = false;
             scrollRepeatCountdown = 0;
-            if (ControllerGtnhCreativeScroll.isBroken() && !reportedScrollUnavailable) {
+            if (CreativeScreenAdapter.isBroken() && !reportedScrollUnavailable) {
                 reportedScrollUnavailable = true;
                 com.controllergtnh.proxy.CommonProxy.log.warn(
                     "Creative list scrolling is unavailable: the item list field could not be reached. "
@@ -168,10 +154,10 @@ final class GuiClickDispatcher {
         boolean freshPress = (up && !scrollUpWasDown) || (down && !scrollDownWasDown);
         if (freshPress) {
             scrollRepeatCountdown = SCROLL_REPEAT_DELAY_TICKS;
-            ControllerGtnhCreativeScroll.scroll(gui, down ? 1 : -1);
+            creative.revealScreen(gui, down ? 1 : -1);
         } else if (--scrollRepeatCountdown <= 0) {
             scrollRepeatCountdown = SCROLL_REPEAT_TICKS;
-            ControllerGtnhCreativeScroll.scroll(gui, down ? 1 : -1);
+            creative.revealScreen(gui, down ? 1 : -1);
         }
         scrollUpWasDown = up;
         scrollDownWasDown = down;

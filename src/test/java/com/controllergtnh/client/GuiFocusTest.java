@@ -10,7 +10,7 @@ import java.util.List;
 
 import org.junit.Test;
 
-import com.controllergtnh.client.GuiFocus.Target;
+import com.controllergtnh.client.focus.UiNode;
 
 /**
  * The rules that decide where focus goes. Worth testing directly: every one of these is a rule a
@@ -127,7 +127,7 @@ public class GuiFocusTest {
         assertSame(
             "down from the workbench output goes to the horizontally overlapping backpack slot",
             closestBackpackSlot,
-            GuiFocus.next(targets, output.centreX(), output.centreY(), output.width, GuiFocus.DOWN));
+            GuiFocus.next(targets, output.centreX(), output.centreY(), output.width(), GuiFocus.DOWN));
     }
 
     @Test
@@ -155,15 +155,113 @@ public class GuiFocusTest {
         assertSame(
             "down from the furnace output goes to the horizontally overlapping backpack slot",
             closestBackpackSlot,
-            GuiFocus.next(targets, output.centreX(), output.centreY(), output.width, GuiFocus.DOWN));
+            GuiFocus.next(targets, output.centreX(), output.centreY(), output.width(), GuiFocus.DOWN));
     }
 
     @Test
     public void aNudgeRightPicksTheNextThingOver() {
         List<Target> row = rowOfThree();
         Target from = row.get(0);
-        Target next = GuiFocus.next(row, from.centreX(), from.centreY(), GuiFocus.RIGHT);
+        UiNode next = GuiFocus.next(row, from.centreX(), from.centreY(), GuiFocus.RIGHT);
         assertSame("should land on the middle slot, not skip to the last", row.get(1), next);
+    }
+
+    @Test
+    public void horizontalEscapeKeepsAnAlignedCandidateAheadOfTheFallback() {
+        List<Target> targets = new ArrayList<Target>();
+        Target here = new Target(10f, 40f, 16f, 16f, "list row");
+        Target aligned = new Target(180f, 40f, 40f, 20f, "same-row control");
+        Target crossRow = new Target(40f, 100f, 40f, 20f, "closer but lower control");
+        targets.add(here);
+        targets.add(crossRow);
+        targets.add(aligned);
+
+        assertSame(
+            "an aligned control must still win, or ordinary grids and two-column screens change",
+            aligned,
+            GuiFocus.nextHorizontal(targets, here.centreX(), here.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void horizontalEscapeReachesAControlOnAnotherRow() {
+        List<Target> targets = new ArrayList<Target>();
+        Target here = new Target(10f, 32f, 100f, 20f, "mod row");
+        Target config = new Target(80f, 140f, 80f, 20f, "Config");
+        targets.add(here);
+        targets.add(config);
+
+        assertNull(
+            "the established near-row rule deliberately finds nothing this far below",
+            GuiFocus.next(targets, here.centreX(), here.centreY(), GuiFocus.RIGHT));
+        assertSame(
+            "without the final escape, right from a mod row appears completely broken",
+            config,
+            GuiFocus.nextHorizontal(targets, here.centreX(), here.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void containerGridKeepsItsAlignedNeighbourAndRightWall() {
+        List<Target> grid = new ArrayList<Target>();
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                grid.add(new Target(10f + column * 18f, 20f + row * 18f, 16f, 16f, "slot"));
+            }
+        }
+        Target centre = grid.get(4);
+        Target right = grid.get(5);
+        assertSame(
+            "a 3x3 grid must move to its same-row neighbour before the broad escape is considered",
+            right,
+            GuiFocus.nextHorizontal(grid, centre.centreX(), centre.centreY(), GuiFocus.RIGHT));
+        assertNull(
+            "right from the grid's rightmost column must not drift into another slot row",
+            GuiFocus.nextHorizontal(grid, right.centreX(), right.centreY(), GuiFocus.RIGHT));
+        assertSame(
+            "d-pad right at the rightmost column must retain today's same-row wrap",
+            grid.get(3),
+            GuiFocus.alongRow(grid, right.centreX(), right.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void soundSliderColumnsRemainAlignedNavigation() {
+        List<Target> sliders = new ArrayList<Target>();
+        Target left = new Target(10f, 30f, 150f, 20f, "left sound slider");
+        Target right = new Target(170f, 30f, 150f, 20f, "right sound slider");
+        sliders.add(left);
+        sliders.add(right);
+        assertSame(
+            "same-y sound sliders must retain their direct two-column step",
+            right,
+            GuiFocus.nextHorizontal(sliders, left.centreX(), left.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void horizontalEscapeReturnsNullWhenNothingIsOnThatSide() {
+        List<Target> targets = new ArrayList<Target>();
+        Target here = new Target(100f, 40f, 16f, 16f, "here");
+        targets.add(here);
+        targets.add(new Target(20f, 120f, 16f, 16f, "left and lower"));
+        assertNull(
+            "a broad escape must not turn right into an arbitrary jump behind the focus",
+            GuiFocus.nextHorizontal(targets, here.centreX(), here.centreY(), GuiFocus.RIGHT));
+    }
+
+    @Test
+    public void horizontalEscapeOrdersByCrossAxisThenForwardDistance() {
+        List<Target> targets = new ArrayList<Target>();
+        Target here = new Target(0f, 100f, 10f, 10f, "here");
+        Target largerCrossAxis = new Target(20f, 150f, 10f, 10f, "close forward, far cross-axis");
+        Target tiedFarForward = new Target(100f, 130f, 10f, 10f, "far forward, small cross-axis");
+        Target tiedNearForward = new Target(40f, 70f, 10f, 10f, "near forward, same cross-axis");
+        targets.add(here);
+        targets.add(largerCrossAxis);
+        targets.add(tiedFarForward);
+        targets.add(tiedNearForward);
+
+        assertSame(
+            "wrong ordering lands on a nearer-x control instead of the least vertically displaced one",
+            tiedNearForward,
+            GuiFocus.nextHorizontal(targets, here.centreX(), here.centreY(), GuiFocus.RIGHT));
     }
 
     @Test
@@ -443,6 +541,6 @@ public class GuiFocusTest {
         Target t = new Target(100f, 50f, 16f, 16f, "owner");
         assertEquals(108f, t.centreX(), 0.001f);
         assertEquals(58f, t.centreY(), 0.001f);
-        assertTrue("the owner comes back untouched", "owner".equals(t.owner));
+        assertTrue("the owner comes back untouched", "owner".equals(t.identity()));
     }
 }

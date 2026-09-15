@@ -9,6 +9,8 @@
 build/
 out/
 run/
+# log4j output from a test that triggers a warn-once path; the appender writes relative to the repo root
+logs/
 eclipse/
 .idea/
 *.iml
