@@ -247,7 +247,7 @@ public void save() {
 
 ### 5.1 `PhysicalButton`
 
-位型 22 个（值 = `TritonIds.BTN_*`，照抄 `triton/TritonIds.java:74-112`），全部进面板：
+位型 24 个（值 = `TritonIds.BTN_*`，照抄 `triton/TritonIds.java:74-112`），全部进面板：
 
 ```
 A 0x00000001   B 0x00000002   X 0x00000004   Y 0x00000008
