@@ -90,4 +90,45 @@ public class ButtonGateTest {
         gate.flush(r);
         assertEquals("3+!3-", r.toString());
     }
+
+    /**
+     * The pause menu case: A confirms Back to Game, which closes the screen inside the click, and
+     * the next tick is the world with A still down. One press must not also jump.
+     */
+    @Test
+    public void aPressSuppressedInAScreenDoesNotActInTheWorld() {
+        ButtonGate gate = new ButtonGate(4);
+        Recorder r = new Recorder();
+
+        gate.sample(0, true); // A goes down while the screen is open
+        gate.suppressUntilReleased(0);
+        gate.flush(r);
+        assertEquals("the screen already had its press, and the world gets nothing", "", r.toString());
+
+        gate.sample(0, true); // the world is back, and A is still held
+        gate.flush(r);
+        gate.flush(r);
+        assertEquals("still held, still nothing", "", r.toString());
+
+        gate.sample(0, false); // let go
+        gate.flush(r);
+        gate.sample(0, true); // and press again
+        gate.flush(r);
+        assertEquals("the next press is a jump like any other", "0+!", r.toString());
+    }
+
+    @Test
+    public void suppressionIsSpentByTheReleaseAndNotByTheTick() {
+        ButtonGate gate = new ButtonGate(4);
+        Recorder r = new Recorder();
+        gate.sample(0, true);
+        gate.suppressUntilReleased(0);
+        gate.flush(r);
+        // The button is still down, so more ticks must not quietly let it through.
+        for (int i = 0; i < 10; i++) {
+            gate.sample(0, true);
+            gate.flush(r);
+        }
+        assertEquals("ten ticks of holding is still one press", "", r.toString());
+    }
 }

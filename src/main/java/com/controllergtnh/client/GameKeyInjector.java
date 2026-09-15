@@ -137,7 +137,13 @@ public final class GameKeyInjector implements ButtonGate.Sink {
         boolean use = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1));
         boolean sneak = allowMovement && s.triggerLeft > TRIGGER_PRESS;
 
+        // A press that was already down when a screen closed belongs to that screen, not to the
+        // world: confirming Back to Game with A would otherwise jump as the world comes back.
+        // Suppressing on the tick the screen is still open is what spends it there.
         gate.sample(JUMP, allowMovement && held(s, TritonProtocol.BTN_A));
+        if (!allowMovement && held(s, TritonProtocol.BTN_A)) {
+            gate.suppressUntilReleased(JUMP);
+        }
         gate.sample(SNEAK, sneak);
         gate.sample(ATTACK, attack);
         gate.sample(USE, use);

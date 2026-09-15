@@ -28,12 +28,18 @@ public final class ButtonGate {
     private final boolean[] applied;
     /** Tick at which a pending release becomes allowed; -1 when nothing is pending. */
     private final long[] releaseAtTick;
+    /**
+     * Slots whose held press belongs to something that has gone away, and so may not act until the
+     * button is let go and pressed again. See {@link #suppressUntilReleased(int)}.
+     */
+    private final boolean[] suppressed;
     private long tick;
 
     public ButtonGate(int slots) {
         sticky = new boolean[slots];
         applied = new boolean[slots];
         releaseAtTick = new long[slots];
+        suppressed = new boolean[slots];
         for (int i = 0; i < slots; i++) {
             releaseAtTick[i] = -1L;
         }
@@ -46,15 +52,41 @@ public final class ButtonGate {
      * opens and closes between two ticks.
      */
     public void sample(int slot, boolean on) {
-        if (on) {
+        if (!on) {
+            // The button came up, so whatever press was suppressed has been spent.
+            suppressed[slot] = false;
+            return;
+        }
+        if (!suppressed[slot]) {
             sticky[slot] = true;
         }
+    }
+
+    /**
+     * Ignore this slot until the button is released, for a press that belongs to a context that is
+     * over by the time it would be acted on.
+     *
+     * <p>
+     * The case it exists for: A confirms a menu button, that runs
+     * {@code displayGuiScreen(null)}, and the very next tick is the world with A still held -- so
+     * the same physical press both confirms Back to Game and jumps. Call this on the tick the
+     * screen is still open, and the press is spent there rather than in the world.
+     *
+     * <p>
+     * Anything already sampled for this slot is dropped as well, because that is the press being
+     * spent: the screen's click path has already acted on it, and leaving it queued would fire it
+     * on the next flush anyway.
+     */
+    public void suppressUntilReleased(int slot) {
+        suppressed[slot] = true;
+        sticky[slot] = false;
     }
 
     /** Clear every input, e.g. when the controller vanishes mid-session. */
     public void clearAll() {
         for (int i = 0; i < sticky.length; i++) {
             sticky[i] = false;
+            suppressed[i] = false;
         }
     }
 
