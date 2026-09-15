@@ -8,6 +8,8 @@ public final class LayoutIconButton extends GuiButton {
 
     private final PhysicalButton button;
     private final boolean missingMapping;
+    private final int panelX;
+    private final int panelY;
     private int rawButtons;
 
     public LayoutIconButton(int id, LayoutGeometry.Hit hit, boolean missingMapping, int panelX, int panelY) {
@@ -20,6 +22,8 @@ public final class LayoutIconButton extends GuiButton {
             "");
         this.button = hit.button;
         this.missingMapping = missingMapping;
+        this.panelX = panelX;
+        this.panelY = panelY;
         this.visible = true;
         // The icon is display, not a control. GuiFocusController only collects visible && enabled
         // GuiButtons, so layout icons cannot receive focus or an A activation.
@@ -45,7 +49,7 @@ public final class LayoutIconButton extends GuiButton {
         boolean pressed = (rawButtons & button.bit) != 0;
         MenuAtlas.State state = pressed ? MenuAtlas.State.ACTIVE
             : (hovered ? MenuAtlas.State.HOVERED : MenuAtlas.State.NORMAL);
-        MenuAtlas.drawIcon(button, state, xPosition, yPosition, width, height);
+        MenuAtlas.drawIcon(button, state, xPosition, yPosition, width, height, panelX, panelY);
         if (missingMapping) {
             MenuAtlas.drawMissingMappingMark(xPosition + width - 4, yPosition);
         }

@@ -102,7 +102,6 @@ public final class ControllerLayoutScreen extends GuiScreen implements RawInputS
             panelY + LayoutGeometry.TRIGGER_RIGHT_ANCHOR_Y * LayoutGeometry.SCALE);
         int stickSize = LayoutGeometry.STICK_BOX * LayoutGeometry.SCALE;
         MenuAtlas.drawStickCap(
-            true,
             rawState.stickLeftX,
             rawState.stickLeftY,
             isDown(PhysicalButton.STICK_LEFT_PRESS),
@@ -110,7 +109,6 @@ public final class ControllerLayoutScreen extends GuiScreen implements RawInputS
             panelY + LayoutGeometry.STICK_LEFT_ANCHOR_Y * LayoutGeometry.SCALE,
             stickSize);
         MenuAtlas.drawStickCap(
-            false,
             rawState.stickRightX,
             rawState.stickRightY,
             isDown(PhysicalButton.STICK_RIGHT_PRESS),
