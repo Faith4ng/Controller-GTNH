@@ -54,6 +54,17 @@ public class ButtonGateTest {
     }
 
     @Test
+    public void simultaneouslyHeldSlotsAreDispatchedInSlotOrder() {
+        ButtonGate gate = new ButtonGate(4);
+        Recorder r = new Recorder();
+        gate.sample(3, true);
+        gate.sample(1, true);
+        gate.sample(2, true);
+        gate.flush(r);
+        assertEquals("held actions are applied in stable slot order", "1+!2+!3+!", r.toString());
+    }
+
+    @Test
     public void inputGoingQuietReleasesTheKey() {
         // The safety property that comes with sticky sampling: if the link stalls or the
         // controller is dropped mid-run, the player cannot keep sprinting into a lava pool.
