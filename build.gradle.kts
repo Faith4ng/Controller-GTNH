@@ -11,9 +11,10 @@ plugins {
 // "controllergtnh-v0.0.1-master.24+8477172518-dirty.jar", which told a tester nothing about which
 // behaviour they were holding, and the git part described the commit *before* the build. A jar
 // handed over for testing has to be identifiable from its name alone: bump the patch for every
-// round of fixes, the minor when something actually changes shape.
+// round of fixes. The minor waits for a layout that has stopped moving -- one still being tuned
+// stays on the patch line, however much of it has changed.
 // ---------------------------------------------------------------------------------------
-version = "0.5.1"
+version = "0.5.11"
 
 // ---------------------------------------------------------------------------------------
 // Nested transport jar (docs/DECISIONS.md 十七/十八, docs/findings-JNA.md)
