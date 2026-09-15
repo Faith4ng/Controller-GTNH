@@ -237,9 +237,19 @@ public final class GuiNavigator {
             return;
         }
         if (!focusPlaced) {
-            // First tick on this screen. Start near the middle, which is where the eye already is, and
-            // do not move on this tick: a screen that has just opened should not also take a step.
-            GuiFocus.Target start = GuiFocus.nearest(targets, gui.width / 2f, gui.height / 2f);
+            // First tick on this screen, and the focus does not move on this tick: a screen that has
+            // just opened should not also take a step.
+            //
+            // A menu opens on its topmost control, which is where the eye already is -- Back to Game
+            // on the pause menu, Singleplayer on the title screen. "Nearest the middle" was the rule
+            // before, and it put the pause menu's focus on Open to LAN, because the exact centre of
+            // that screen is empty space and Open to LAN is the closest row to it.
+            //
+            // Containers have no top to read from -- a chest's slots are a grid, not a list -- so they
+            // keep the old rule and start in the middle.
+            GuiFocus.Target start = gui instanceof GuiContainer
+                ? GuiFocus.nearest(targets, gui.width / 2f, gui.height / 2f)
+                : GuiFocus.topmost(targets);
             if (start != null) {
                 adopt(start);
             }

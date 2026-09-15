@@ -285,6 +285,53 @@ public class GuiFocusTest {
         assertSame("the focus starts near the middle of the screen", middle, GuiFocus.nearest(targets, 160f, 120f));
     }
 
+    /**
+     * The pause menu, at the coordinates vanilla lays it out at for a 300-pixel-high screen.
+     *
+     * <p>
+     * These are the real numbers because the bug this guards against was purely geometric: the
+     * exact centre of this screen is empty space, and the nearest button centre to it is Open to
+     * LAN. Back to Game is 57 pixels away from the middle, which is why "nearest the centre" never
+     * chose it.
+     */
+    private static List<Target> pauseMenu() {
+        List<Target> list = new ArrayList<Target>();
+        list.add(new Target(140f, 83f, 200f, 20f, "Back to Game"));
+        list.add(new Target(140f, 107f, 98f, 20f, "Achievements"));
+        list.add(new Target(242f, 107f, 98f, 20f, "Statistics"));
+        list.add(new Target(140f, 131f, 200f, 20f, "Open to LAN"));
+        list.add(new Target(140f, 155f, 98f, 20f, "Options"));
+        list.add(new Target(242f, 155f, 98f, 20f, "Mod Options"));
+        list.add(new Target(140f, 179f, 200f, 20f, "Save and Quit to Title"));
+        return list;
+    }
+
+    @Test
+    public void thePauseMenuOpensOnBackToGame() {
+        List<Target> menu = pauseMenu();
+        assertSame(
+            "the focus opens on the topmost button, not on whatever sits nearest the centre",
+            menu.get(0),
+            GuiFocus.topmost(menu));
+        assertTrue(
+            "and nearest-the-centre really would have chosen something else",
+            GuiFocus.nearest(menu, 160f, 150f) != menu.get(0));
+    }
+
+    @Test
+    public void topmostTakesTheLeftmostOfTheTopRow() {
+        List<Target> menu = pauseMenu();
+        // Achievements and Statistics share a row; Statistics is listed second and is further right,
+        // so a rule that only compared Y would be free to return either.
+        List<Target> withoutTheTopRow = new ArrayList<Target>(menu.subList(1, menu.size()));
+        assertSame("leftmost of the row", withoutTheTopRow.get(0), GuiFocus.topmost(withoutTheTopRow));
+    }
+
+    @Test
+    public void topmostOfNothingIsNothing() {
+        assertNull(GuiFocus.topmost(new ArrayList<Target>()));
+    }
+
     @Test
     public void anEmptyScreenHasNowhereToGo() {
         List<Target> empty = new ArrayList<Target>();

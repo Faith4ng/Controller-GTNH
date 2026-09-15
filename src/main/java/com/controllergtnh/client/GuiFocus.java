@@ -251,7 +251,34 @@ public final class GuiFocus {
     }
 
     /**
-     * The target nearest a point, used to place the focus the first time a screen opens.
+     * The target a screen should open on: the topmost one, and the leftmost of those when several
+     * share a row.
+     *
+     * <p>
+     * A menu is read from the top down, and the button a player wants on opening one is almost always
+     * the first: Back to Game, Singleplayer, Done. The middle of the screen is not where the eye is --
+     * on the pause menu it is empty space between two rows of buttons -- and it put the focus on Open
+     * to LAN, which is not where anyone's eye goes.
+     *
+     * <p>
+     * A screen with no buttons at all -- every container -- has no such reading order, so the caller
+     * falls back to the centre.
+     */
+    public static Target topmost(List<Target> targets) {
+        Target best = null;
+        for (int i = 0; i < targets.size(); i++) {
+            Target t = targets.get(i);
+            if (best == null || t.centreY() < best.centreY() - ROW_TOLERANCE
+                || (Math.abs(t.centreY() - best.centreY()) <= ROW_TOLERANCE && t.centreX() < best.centreX())) {
+                best = t;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * The target nearest a point, used to place the focus in a container, where there is no reading
+     * order to follow.
      *
      * @return the closest target, or null when the list is empty
      */
