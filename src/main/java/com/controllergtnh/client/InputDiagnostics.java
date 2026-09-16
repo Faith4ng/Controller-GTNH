@@ -53,7 +53,7 @@ final class InputDiagnostics {
             case 0x20:
                 return "R3";
             case 0x40:
-                return "View";
+                return "Start";
             case 0x80:
                 return "R4";
             case 0x100:
@@ -69,7 +69,7 @@ final class InputDiagnostics {
             case 0x2000:
                 return "DpadUp";
             case 0x4000:
-                return "Menu";
+                return "Select";
             case 0x8000:
                 return "L3";
             case 0x10000:

@@ -1,6 +1,5 @@
 package com.controllergtnh.client.menu;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 
 /**
@@ -16,14 +15,46 @@ public final class MenuAtlas {
     }
 
     private static final int PANEL_OUTLINE = 0xFF10141A;
-    private static final String[] FACE_A = { ".#.", "#.#", "###", "#.#", "#.#" };
-    private static final String[] FACE_B = { "##.", "#.#", "##.", "#.#", "##." };
-    private static final String[] FACE_X = { "#.#", "#.#", ".#.", "#.#", "#.#" };
-    private static final String[] FACE_Y = { "#.#", "#.#", ".#.", ".#.", ".#." };
+    /**
+     * Face-button letters, one cell per glyph pixel. Seven rows keeps a letter readable inside a
+     * 12 px circle; the older three-column set was too thin at this size to read as a letter.
+     */
+    private static final String[] FACE_A = { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" };
+    private static final String[] FACE_B = { "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####." };
+    private static final String[] FACE_X = { "#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#" };
+    private static final String[] FACE_Y = { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." };
+
+    /**
+     * The Steam mark, area-averaged straight down from the official artwork. It spans the same 83 percent of
+     * the disc as the original, which lands on exactly 12 by 9 pixels inside this key, so no strokes are redrawn
+     * by hand.
+     */
+    private static final String[] STEAM_MARK = { "........###.", ".......#####", ".......#####", "......######",
+        "##...######.", "#########...", "########....", "...####.....", "....##......" };
+
+    /**
+     * The two small front buttons' marks, taken cell for cell from the artwork drawn over the hand-over sheet.
+     * Start is three horizontal bars; Select is a hollow rectangle overlapping a filled one. Each is exactly as
+     * wide and as tall as the pill face it was drawn in, so it is placed at the face origin rather than centred.
+     */
+    private static final String[] START_MARK = { "...........", "..#######..", "...........", "..#######..",
+        "...........", "..#######.." };
+    private static final String[] SELECT_MARK = { "...........", ".#####.....", ".#...#####.", ".#########.",
+        ".....#####.", "..........." };
+
+    /**
+     * Drawn size of the two small front buttons. Their marks span six rows, which needs the six-row face this
+     * size produces; a pill matching the hit rectangle exactly would leave four rows and clip them.
+     */
+    private static final int SMALL_BUTTON_W = 13;
+    private static final int SMALL_BUTTON_H = 8;
+
+    /** A one-pixel drop shadow under a raised part, so keys read as standing off the face. */
+    private static final int SHADOW = 0xFF2A3138;
 
     private MenuAtlas() {}
 
-    /** Draw the 76 by 44 pixel map at the supplied display-space origin. */
+    /** Draw the 104 by 76 cell map at the supplied display-space origin. */
     public static void drawPanel(int x, int y) {
         for (int row = 0; row < LayoutGeometry.MAP_H; row++) {
             String pixels = LayoutGeometry.PANEL_MAP[row];
@@ -48,28 +79,6 @@ public final class MenuAtlas {
         drawPanelOutline(x, y);
         drawStickGroove(x, y, LayoutGeometry.STICK_LEFT_ANCHOR_X, LayoutGeometry.STICK_LEFT_ANCHOR_Y);
         drawStickGroove(x, y, LayoutGeometry.STICK_RIGHT_ANCHOR_X, LayoutGeometry.STICK_RIGHT_ANCHOR_Y);
-
-        for (int i = 0; i < LayoutGeometry.HITS.length; i++) {
-            LayoutGeometry.Hit hit = LayoutGeometry.HITS[i];
-            if (isStripButton(hit.button)) {
-                drawStripCard(x, y, hit);
-            }
-        }
-
-        // The strip is the visual index for controls that are on the underside or are not
-        // reachable by pointing at the front face. Derive each label from its hit rectangle.
-        for (int i = 0; i < LayoutGeometry.HITS.length; i++) {
-            LayoutGeometry.Hit hit = LayoutGeometry.HITS[i];
-            if (!isStripButton(hit.button)) {
-                continue;
-            }
-            String label = shortLabel(hit.button);
-            int cardWidth = hit.w * LayoutGeometry.SCALE;
-            int labelX = x + hit.x * LayoutGeometry.SCALE
-                + (cardWidth - Minecraft.getMinecraft().fontRenderer.getStringWidth(label)) / 2;
-            int labelY = y + hit.y * LayoutGeometry.SCALE + 3;
-            Minecraft.getMinecraft().fontRenderer.drawString(label, labelX, labelY, 0xFFFFFFFF);
-        }
     }
 
     private static void drawPanelOutline(int x, int y) {
@@ -85,13 +94,13 @@ public final class MenuAtlas {
                         x + column * pixelSize,
                         y + row * pixelSize,
                         x + (column + 1) * pixelSize,
-                        y + row * pixelSize + 2,
+                        y + row * pixelSize + pixelSize,
                         PANEL_OUTLINE);
                 }
                 if (isPanelBackground(row + 1, column)) {
                     Gui.drawRect(
                         x + column * pixelSize,
-                        y + (row + 1) * pixelSize - 2,
+                        y + (row + 1) * pixelSize - pixelSize,
                         x + (column + 1) * pixelSize,
                         y + (row + 1) * pixelSize,
                         PANEL_OUTLINE);
@@ -100,13 +109,13 @@ public final class MenuAtlas {
                     Gui.drawRect(
                         x + column * pixelSize,
                         y + row * pixelSize,
-                        x + column * pixelSize + 2,
+                        x + column * pixelSize + pixelSize,
                         y + (row + 1) * pixelSize,
                         PANEL_OUTLINE);
                 }
                 if (isPanelBackground(row, column + 1)) {
                     Gui.drawRect(
-                        x + (column + 1) * pixelSize - 2,
+                        x + (column + 1) * pixelSize - pixelSize,
                         y + row * pixelSize,
                         x + (column + 1) * pixelSize,
                         y + (row + 1) * pixelSize,
@@ -123,22 +132,12 @@ public final class MenuAtlas {
             || LayoutGeometry.PANEL_MAP[row].charAt(column) == '.';
     }
 
-    private static void drawStripCard(int panelX, int panelY, LayoutGeometry.Hit hit) {
-        int cardX = panelX + hit.x * LayoutGeometry.SCALE + 2;
-        int cardY = panelY + hit.y * LayoutGeometry.SCALE + 2;
-        int cardW = hit.w * LayoutGeometry.SCALE - 4;
-        int cardH = hit.h * LayoutGeometry.SCALE - 4;
-        Gui.drawRect(cardX + 2, cardY, cardX + cardW - 2, cardY + cardH, PANEL_OUTLINE);
-        Gui.drawRect(cardX, cardY + 2, cardX + cardW, cardY + cardH - 2, PANEL_OUTLINE);
-        Gui.drawRect(cardX + 2, cardY + 1, cardX + cardW - 2, cardY + cardH - 1, 0xFF6A757F);
-        Gui.drawRect(cardX + 1, cardY + 2, cardX + cardW - 1, cardY + cardH - 2, 0xFF6A757F);
-    }
-
     private static void drawStickGroove(int panelX, int panelY, int anchorX, int anchorY) {
-        int centerX = panelX + anchorX * LayoutGeometry.SCALE + LayoutGeometry.STICK_BOX * LayoutGeometry.SCALE / 2;
-        int centerY = panelY + anchorY * LayoutGeometry.SCALE + LayoutGeometry.STICK_BOX * LayoutGeometry.SCALE / 2;
-        drawDisc(centerX, centerY, LayoutGeometry.STICK_BOX * LayoutGeometry.SCALE / 2 + 3, PANEL_OUTLINE);
-        drawDisc(centerX, centerY, LayoutGeometry.STICK_BOX * LayoutGeometry.SCALE / 2 + 1, 0xFF20252A);
+        int pixelSize = LayoutGeometry.PIXEL_SIZE;
+        int centerX = panelX + anchorX * pixelSize + LayoutGeometry.STICK_BOX * pixelSize / 2;
+        int centerY = panelY + anchorY * pixelSize + LayoutGeometry.STICK_BOX * pixelSize / 2;
+        drawDisc(centerX, centerY, LayoutGeometry.STICK_BOX * pixelSize / 2 + 3, 0xFF111418);
+        drawDisc(centerX, centerY, LayoutGeometry.STICK_BOX * pixelSize / 2 + 1, 0xFF20252A);
     }
 
     private static int colorForPixel(char pixel) {
@@ -161,31 +160,10 @@ public final class MenuAtlas {
                 return 0xFF2C3138;
             case 't':
                 return 0xFF3D454D;
-            case 'P':
-                return 0xFF6A757F;
-            case 'S':
-                return 0xFF252A30;
             case '.':
             default:
                 return 0xFF171B20;
         }
-    }
-
-    private static String shortLabel(PhysicalButton button) {
-        String label = button.label;
-        if ("TrigL".equals(label)) {
-            return "TL";
-        }
-        if ("TrigR".equals(label)) {
-            return "TR";
-        }
-        if ("PadL".equals(label)) {
-            return "PL";
-        }
-        if ("PadR".equals(label)) {
-            return "PR";
-        }
-        return label;
     }
 
     /** Draw one icon in its requested state; geometry follows the control's physical position. */
@@ -207,9 +185,6 @@ public final class MenuAtlas {
         int outline = 0xFF111418;
 
         if (button == PhysicalButton.L1 || button == PhysicalButton.R1) {
-            Gui.drawRect(x, y, x + w, y + h, outline);
-            Gui.drawRect(scale16(x, w, 1), scale16(y, h, 4), scale16(x, w, 15), scale16(y, h, 12), color);
-            Gui.drawRect(scale16(x, w, 1), scale16(y, h, 11), scale16(x, w, 15), scale16(y, h, 12), outline);
             return;
         }
         if (isDpad(button)) {
@@ -224,21 +199,32 @@ public final class MenuAtlas {
             drawTouchPadClickIcon(button, touchPadColor, outline, panelX, panelY);
             return;
         }
-        if (isStripButton(button)) {
+        if (isLegendButton(button)) {
+            int cardInset = LayoutGeometry.PIXEL_SIZE;
+            int cardLeft = x + cardInset;
+            int cardTop = y + cardInset;
+            int cardRight = x + w - cardInset;
+            int cardBottom = y + h - cardInset;
+            drawRoundedRect(cardLeft, cardTop, cardRight, cardBottom, outline);
+            drawRoundedRect(
+                cardLeft + cardInset,
+                cardTop + cardInset,
+                cardRight - cardInset,
+                cardBottom - cardInset,
+                0xFF6A757F);
             int centerX = x + w / 2;
-            // Sit in the lower part of the card but keep a margin under the disc so it does not
-            // touch the card border.
             int centerY = y + h * 2 / 3;
             int radius = Math.min(w, h) / 4;
             drawDisc(centerX, centerY, radius, outline);
             drawDisc(centerX, centerY, Math.max(1, radius - 1), color);
             return;
         }
-        if (button == PhysicalButton.VIEW || button == PhysicalButton.MENU) {
+        if (button == PhysicalButton.START || button == PhysicalButton.SELECT) {
             int centerX = x + w / 2;
             int centerY = y + h / 2;
-            drawPill(centerX, centerY, 13, 8, outline);
-            drawPill(centerX, centerY, 11, 6, color);
+            drawPill(centerX, centerY, SMALL_BUTTON_W, SMALL_BUTTON_H, outline);
+            drawPill(centerX, centerY, SMALL_BUTTON_W - 2, SMALL_BUTTON_H - 2, color);
+            drawSmallButtonMark(button, centerX, centerY);
             return;
         }
         if (button == PhysicalButton.QAM) {
@@ -246,6 +232,15 @@ public final class MenuAtlas {
             int centerY = y + h / 2;
             drawPill(centerX, centerY, 18, 10, outline);
             drawPill(centerX, centerY, 16, 8, color);
+            return;
+        }
+        if (button == PhysicalButton.STEAM) {
+            int centerX = x + w / 2;
+            int centerY = y + h / 2;
+            int radius = Math.min(w, h) / 2;
+            drawDisc(centerX, centerY, radius, outline);
+            drawDisc(centerX, centerY, Math.max(1, radius - 1), color);
+            drawSteamMark(x, y, w, h);
             return;
         }
         if (isFaceButton(button) || button == PhysicalButton.STICK_LEFT_PRESS
@@ -272,42 +267,122 @@ public final class MenuAtlas {
     }
 
     private static void drawTouchPadClickIcon(PhysicalButton button, int color, int outline, int panelX, int panelY) {
-        int padX = button == PhysicalButton.CLICK_LEFT_PAD ? LayoutGeometry.PAD_X_LEFT : LayoutGeometry.PAD_X_RIGHT;
-        int padLeft = panelX + padX * LayoutGeometry.SCALE;
-        int padTop = panelY + LayoutGeometry.PAD_Y * LayoutGeometry.SCALE;
-        int padRight = padLeft + LayoutGeometry.PAD_W * LayoutGeometry.SCALE;
-        int padBottom = padTop + LayoutGeometry.PAD_H * LayoutGeometry.SCALE;
-        int frameLeft = padLeft + LayoutGeometry.SCALE;
-        int frameTop = padTop + LayoutGeometry.SCALE;
-        int frameRight = padRight - LayoutGeometry.SCALE;
-        int frameBottom = padBottom - LayoutGeometry.SCALE;
-        int innerLeft = frameLeft + 2;
-        int innerTop = frameTop + 2;
-        int innerRight = frameRight - 2;
-        int innerBottom = frameBottom - 2;
-        drawRoundedRect(frameLeft, frameTop, frameRight, frameBottom, outline);
-        drawRoundedRect(innerLeft, innerTop, innerRight, innerBottom, color);
-        drawRoundedRect(innerLeft + 3, innerTop + 3, innerRight - 3, innerBottom - 3, 0xFF4A525B);
+        int pixelSize = LayoutGeometry.PIXEL_SIZE;
+        int padX = button == PhysicalButton.CLICK_LEFT_PAD ? LayoutGeometry.PAD_LEFT_X : LayoutGeometry.PAD_RIGHT_X;
+        int padLeft = panelX + padX * pixelSize;
+        int padTop = panelY + LayoutGeometry.PAD_Y * pixelSize;
+        int padRight = padLeft + LayoutGeometry.PAD_W * pixelSize;
+        int padBottom = padTop + LayoutGeometry.PAD_H * pixelSize;
+        int edgeInset = pixelSize;
+        int rimInset = edgeInset;
+        int faceInset = edgeInset * 2;
+        int innerInset = faceInset + 2 * pixelSize;
+        drawRoundedRect(padLeft, padTop, padRight, padBottom, 0xFF111418);
+        drawRoundedRect(padLeft + rimInset, padTop + rimInset, padRight - rimInset, padBottom - rimInset, color);
+        drawRoundedRect(
+            padLeft + faceInset,
+            padTop + faceInset,
+            padRight - faceInset,
+            padBottom - faceInset,
+            0xFF2C3138);
+        drawRoundedRect(
+            padLeft + innerInset,
+            padTop + innerInset,
+            padRight - innerInset,
+            padBottom - innerInset,
+            0xFF3D454D);
     }
 
     private static void drawRoundedRect(int left, int top, int right, int bottom, int color) {
-        Gui.drawRect(left + 2, top, right - 2, bottom, color);
-        Gui.drawRect(left, top + 2, right, bottom - 2, color);
+        int corner = LayoutGeometry.PIXEL_SIZE;
+        Gui.drawRect(left + corner, top, right - corner, bottom, color);
+        Gui.drawRect(left, top + corner, right, bottom - corner, color);
+    }
+
+    /**
+     * Draws the right-and-below shading that makes a raised key read as standing proud of the face.
+     * Only cells that are part of the body are shaded, so the shadow can never spill past the
+     * controller's own silhouette, and cells belonging to the key itself are left alone.
+     */
+    public static void drawKeyShadows(int panelX, int panelY) {
+        for (int row = 0; row < LayoutGeometry.MAP_H; row++) {
+            String mapRow = LayoutGeometry.PANEL_MAP[row];
+            for (int column = 0; column < LayoutGeometry.MAP_W; column++) {
+                char pixel = mapRow.charAt(column);
+                if (pixel != 'D' && pixel != 'g') {
+                    continue;
+                }
+                drawShadowCell(panelX, panelY, row, column + 1, pixel);
+                drawShadowCell(panelX, panelY, row + 1, column, pixel);
+            }
+        }
+    }
+
+    private static void drawShadowCell(int panelX, int panelY, int row, int column, char key) {
+        if (row < 0 || row >= LayoutGeometry.MAP_H || column < 0 || column >= LayoutGeometry.MAP_W) {
+            return;
+        }
+        char here = LayoutGeometry.PANEL_MAP[row].charAt(column);
+        if (here == '.' || here == key) {
+            return;
+        }
+        int pixelSize = LayoutGeometry.PIXEL_SIZE;
+        Gui.drawRect(
+            panelX + column * pixelSize,
+            panelY + row * pixelSize,
+            panelX + (column + 1) * pixelSize,
+            panelY + (row + 1) * pixelSize,
+            SHADOW);
     }
 
     private static void drawFaceLetter(PhysicalButton button, int x, int y, int w, int h) {
         String[] glyph = faceGlyph(button);
-        int scale = Math.max(1, Math.min(w, h) / 8);
+        int scale = Math.max(1, Math.min(w, h) / 10);
         int glyphW = glyph[0].length() * scale;
         int glyphH = glyph.length * scale;
-        int startX = x + (w - glyphW) / 2;
-        int startY = y + (h - glyphH) / 2;
+        // Round instead of truncating: with an even remainder a truncated division leaves the glyph
+        // half a pixel up and to the left, which is plainly visible on a 12 px button.
+        int startX = x + Math.round((w - glyphW) / 2.0f);
+        int startY = y + Math.round((h - glyphH) / 2.0f);
         for (int row = 0; row < glyph.length; row++) {
             for (int column = 0; column < glyph[row].length(); column++) {
                 if (glyph[row].charAt(column) == '#') {
                     int pixelX = startX + column * scale;
                     int pixelY = startY + row * scale;
                     Gui.drawRect(pixelX, pixelY, pixelX + scale, pixelY + scale, 0xFF1A1E22);
+                }
+            }
+        }
+    }
+
+    /** Draws the Steam mark centred in the button, one glyph cell per two pixels. */
+    private static void drawSteamMark(int x, int y, int w, int h) {
+        int glyphW = STEAM_MARK[0].length();
+        int scale = Math.max(1, Math.round(Math.min(w, h) * 0.833f / glyphW));
+        int scaledW = glyphW * scale;
+        int scaledH = STEAM_MARK.length * scale;
+        int startX = x + Math.round((w - scaledW) / 2.0f);
+        int startY = y + Math.round((h - scaledH) / 2.0f);
+        for (int row = 0; row < STEAM_MARK.length; row++) {
+            for (int column = 0; column < STEAM_MARK[row].length(); column++) {
+                if (STEAM_MARK[row].charAt(column) == '#') {
+                    int pixelX = startX + column * scale;
+                    int pixelY = startY + row * scale;
+                    Gui.drawRect(pixelX, pixelY, pixelX + scale, pixelY + scale, 0xFF1A1E22);
+                }
+            }
+        }
+    }
+
+    /** Draws the Start or Select mark on its pill face, one glyph cell per drawn pixel. */
+    private static void drawSmallButtonMark(PhysicalButton button, int centerX, int centerY) {
+        String[] glyph = button == PhysicalButton.START ? START_MARK : SELECT_MARK;
+        int faceLeft = centerX - (SMALL_BUTTON_W - 2) / 2;
+        int faceTop = centerY - (SMALL_BUTTON_H - 2) / 2;
+        for (int row = 0; row < glyph.length; row++) {
+            for (int column = 0; column < glyph[row].length(); column++) {
+                if (glyph[row].charAt(column) == '#') {
+                    Gui.drawRect(faceLeft + column, faceTop + row, faceLeft + column + 1, faceTop + row + 1, SHADOW);
                 }
             }
         }
@@ -348,14 +423,6 @@ public final class MenuAtlas {
         }
     }
 
-    /**
-     * Maps a coordinate on a 16-unit design grid onto a box of the given extent. Hit rectangles are
-     * 10, 20 and 25 px wide, so shapes have to scale rather than assume one icon size.
-     */
-    private static int scale16(int origin, int extent, int units) {
-        return origin + extent * units / 16;
-    }
-
     private static boolean isDpad(PhysicalButton button) {
         return button == PhysicalButton.DPAD_UP || button == PhysicalButton.DPAD_DOWN
             || button == PhysicalButton.DPAD_LEFT
@@ -368,7 +435,7 @@ public final class MenuAtlas {
             || button == PhysicalButton.Y;
     }
 
-    private static boolean isStripButton(PhysicalButton button) {
+    private static boolean isLegendButton(PhysicalButton button) {
         return button == PhysicalButton.PADDLE_L4 || button == PhysicalButton.PADDLE_L5
             || button == PhysicalButton.PADDLE_R4
             || button == PhysicalButton.PADDLE_R5
@@ -376,20 +443,56 @@ public final class MenuAtlas {
             || button == PhysicalButton.CLICK_RIGHT_TRIG;
     }
 
-    /** Draw a filled analogue trigger bar. */
-    public static void drawTriggerBar(PhysicalAxis axis, float value, int x, int y) {
+    /** Draw a trigger wing and its value slot in the supplied rectangle. */
+    public static void drawTriggerWing(PhysicalAxis axis, float value, int x, int y, int w, int h) {
+        int tier0Width = Math.round(w * 1.00f);
+        int tier1Width = Math.round(w * 0.73f);
+        int tier2Width = Math.round(w * 0.45f);
+        int tier0Height = Math.round(h * 0.60f);
+        int tier1Height = Math.round(h * 0.20f);
+        int tier2Height = h - tier0Height - tier1Height;
+        int light = 0xFF6D7883;
+        int dark = 0xFF4A525B;
+
+        int tier0Left = x + (w - tier0Width) / 2;
+        int tier1Left = x + (w - tier1Width) / 2;
+        int tier2Left = x + (w - tier2Width) / 2;
+        int tier0Top = y;
+        int tier1Top = tier0Top + tier0Height;
+        int tier2Top = tier1Top + tier1Height;
+        Gui.drawRect(tier0Left, tier0Top, tier0Left + tier0Width, tier1Top, light);
+        Gui.drawRect(tier1Left, tier1Top, tier1Left + tier1Width, tier2Top, light);
+        Gui.drawRect(tier2Left, tier2Top, tier2Left + tier2Width, tier2Top + tier2Height, light);
+
+        int tier0DarkTop = tier1Top - tier1Height;
+        Gui.drawRect(tier0Left, tier0DarkTop, tier1Left, tier1Top, dark);
+        Gui.drawRect(tier1Left + tier1Width, tier0DarkTop, tier0Left + tier0Width, tier1Top, dark);
+        int tier1DarkTop = tier2Top - tier2Height;
+        Gui.drawRect(tier1Left, tier1DarkTop, tier2Left, tier2Top, dark);
+        Gui.drawRect(tier2Left + tier2Width, tier1DarkTop, tier1Left + tier1Width, tier2Top, dark);
+        Gui.drawRect(tier2Left, tier2Top, tier2Left + tier2Width, tier2Top + tier2Height, dark);
+
+        int slotHeight = Math.max(2, Math.round(h * 0.20f));
+        int slotWidth = Math.max(4, Math.round(w * 0.50f));
+        int slotLeft = x + (w - slotWidth) / 2;
+        int slotTop = y + Math.round(h * 0.25f);
+        int slotRight = slotLeft + slotWidth;
+        int slotBottom = slotTop + slotHeight;
+        Gui.drawRect(slotLeft, slotTop, slotRight, slotBottom, 0xFF59636D);
+        int innerLeft = slotLeft + 1;
+        int innerTop = slotTop + 1;
+        int innerRight = slotRight - 1;
+        int innerBottom = slotBottom - 1;
         float clamped = value;
         if (clamped < 0f) {
             clamped = 0f;
         } else if (clamped > 1f) {
             clamped = 1f;
         }
-        int width = 5 * LayoutGeometry.SCALE;
-        int filled = (int) ((width - 2) * clamped);
-        int color = axis == PhysicalAxis.TRIGGER_LEFT ? 0xFF6FAFE0 : 0xFFE6B84C;
-        Gui.drawRect(x, y, x + width, y + 5, 0xFF111418);
+        int filled = Math.round((innerRight - innerLeft) * clamped);
         if (filled > 0) {
-            Gui.drawRect(x + 1, y + 1, x + 1 + filled, y + 4, color);
+            int progressColor = axis == PhysicalAxis.TRIGGER_LEFT ? 0xFF6FAFE0 : 0xFFE6B84C;
+            Gui.drawRect(innerLeft, innerTop, innerLeft + filled, innerBottom, progressColor);
         }
     }
 
@@ -397,13 +500,13 @@ public final class MenuAtlas {
     public static void drawStickCap(float dx, float dy, boolean pressed, int x, int y, int size) {
         int offsetX = Math.round(dx * size / 5f);
         int offsetY = Math.round(dy * size / 5f);
-        int color = pressed ? 0xFFE6B84C : 0xFFD0D5DA;
+        int color = pressed ? 0xFFE6B84C : 0xFF98A0A8;
         int centerX = x + size / 2 + offsetX;
         int centerY = y + size / 2 + offsetY;
         int radius = size / 2;
         drawDisc(centerX, centerY, radius, 0xFF111418);
         drawDisc(centerX, centerY, Math.max(1, radius - 1), color);
-        drawDisc(centerX, centerY, Math.max(1, radius / 3), 0xFF20252A);
+        drawDisc(centerX, centerY, Math.max(2, radius / 3), 0xFF20252A);
     }
 
     /** Draw the small warning exclamation mark. */

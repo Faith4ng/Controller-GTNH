@@ -251,7 +251,7 @@ public void save() {
 
 ```
 A 0x00000001   B 0x00000002   X 0x00000004   Y 0x00000008
-QAM 0x00000010   VIEW 0x00000040   MENU 0x00004000   STEAM 0x00010000
+QAM 0x00000010   START 0x00000040   SELECT 0x00004000   STEAM 0x00010000
 R1 0x00000200   L1 0x00080000
 DPAD_UP 0x00002000   DPAD_DOWN 0x00000400   DPAD_LEFT 0x00001000   DPAD_RIGHT 0x00000800
 STICK_LEFT_PRESS 0x00008000   STICK_RIGHT_PRESS 0x00000020
@@ -264,7 +264,7 @@ CLICK_LEFT_PAD 0x04000000   CLICK_RIGHT_PAD 0x00400000
 
 **不进面板但允许作映射源**：`TOUCH_RIGHT_STICK 0x00100000`、`TOUCH_RIGHT_PAD 0x00200000`、`TOUCH_LEFT_STICK 0x01000000`、`TOUCH_LEFT_PAD 0x02000000`、`GRIP_RIGHT_TOUCH 0x10000000`、`GRIP_LEFT_TOUCH 0x20000000`（感应位，不是按钮）。
 
-**不要重复列** `BTN_RIGHT_SMALL`/`BTN_LEFT_SMALL`（`TritonIds.java:126-127`，它们分别是 VIEW/MENU 的别名）。
+`START` 是 0x40（右上方、三条横线的标记，开合暂停菜单），`SELECT` 是 0x4000（左上方、两个叠加矩形的标记，未使用）。
 
 ### 5.2 绘制层 `MenuAtlas`
 
@@ -496,7 +496,7 @@ gate.sample(SPRINT,    allowMovement && (map.matches(SPRINT, s, cfg)
 9. 不要在新屏里自管鼠标生命周期（`GuiClickDispatcher` 已管拖拽与 `GuiShiftKey`）。
 
 **数据层**
-10. `PhysicalButton` 不要重复列 VIEW/MENU 的别名常量。
+10. `PhysicalButton` 用 `START` / `SELECT` 命名这两位，不要沿用协议里的 View / Menu。
 11. 4 个移动槽位（`FORWARD`/`BACK`/`STRAFE_*`）进 v1 的 UI 会把"轴驱动"和"键驱动"两套模型混在一起——**不要进**。
 12. 触点 / GRIP 位不上面板但可作源：`PhysicalButton` 要能表达它们，`LayoutGeometry.HITS` 不包含它们。
 13. 别名层只处理"位"。把轴放进别名层会让模型失去意义——等待态下扳机输入忽略。

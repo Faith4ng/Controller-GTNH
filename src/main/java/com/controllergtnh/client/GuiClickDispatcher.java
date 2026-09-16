@@ -171,9 +171,9 @@ final class GuiClickDispatcher {
     }
 
     void handleEscape(GuiScreen gui, ControllerState s) {
-        // B is "back out of this screen". Menu is deliberately not handled here: one press would
+        // B is "back out of this screen". Start is deliberately not handled here: one press would
         // otherwise be seen by both this and the world-side toggle, which is what made the pause
-        // menu appear and vanish again on a single press. View is unassigned.
+        // menu appear and vanish again on a single press. Select is unassigned.
         boolean down = (s.buttons & TritonProtocol.BTN_B) != 0;
         if (down && !escapeWasDown) {
             ControllerGtnhGuiBridge.key(gui, CHAR_ESCAPE, Keyboard.KEY_ESCAPE);

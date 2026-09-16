@@ -15,10 +15,10 @@ public final class LayoutIconButton extends GuiButton {
     public LayoutIconButton(int id, LayoutGeometry.Hit hit, boolean missingMapping, int panelX, int panelY) {
         super(
             id,
-            panelX + hit.x * LayoutGeometry.SCALE,
-            panelY + hit.y * LayoutGeometry.SCALE,
-            hit.w * LayoutGeometry.SCALE,
-            hit.h * LayoutGeometry.SCALE,
+            panelX + hit.x * LayoutGeometry.PIXEL_SIZE,
+            panelY + hit.y * LayoutGeometry.PIXEL_SIZE,
+            hit.w * LayoutGeometry.PIXEL_SIZE,
+            hit.h * LayoutGeometry.PIXEL_SIZE,
             "");
         this.button = hit.button;
         this.missingMapping = missingMapping;
@@ -51,8 +51,20 @@ public final class LayoutIconButton extends GuiButton {
             : (hovered ? MenuAtlas.State.HOVERED : MenuAtlas.State.NORMAL);
         MenuAtlas.drawIcon(button, state, xPosition, yPosition, width, height, panelX, panelY);
         if (missingMapping) {
-            MenuAtlas.drawMissingMappingMark(xPosition + width - 4, yPosition);
+            MenuAtlas.drawMissingMappingMark(missingMappingMarkX(), yPosition);
         }
+    }
+
+    /**
+     * The unmapped marker sits inside the button's right edge by default. The Start and Select marks fill
+     * their whole pill face, so for those two the marker steps just outside the pill rather than covering
+     * part of the mark.
+     */
+    private int missingMappingMarkX() {
+        if (button == PhysicalButton.START || button == PhysicalButton.SELECT) {
+            return xPosition + width + 1;
+        }
+        return xPosition + width - 4;
     }
 
     @Override

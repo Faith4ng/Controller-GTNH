@@ -152,12 +152,6 @@ public class PhysicalButtonMappingTest {
     }
 
     private static String canonicalBit(String bit) {
-        if ("BTN_RIGHT_SMALL".equals(bit)) {
-            return "BTN_VIEW";
-        }
-        if ("BTN_LEFT_SMALL".equals(bit)) {
-            return "BTN_MENU";
-        }
         return bit;
     }
 

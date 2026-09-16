@@ -77,7 +77,7 @@ public final class TritonIds {
     public static final int BTN_Y = 0x00000008;
     public static final int BTN_QAM = 0x00000010;
     public static final int BTN_STICK_RIGHT_PRESS = 0x00000020;
-    public static final int BTN_VIEW = 0x00000040;
+    public static final int BTN_START = 0x00000040;
     public static final int BTN_PADDLE_R4 = 0x00000080;
     public static final int BTN_PADDLE_R5 = 0x00000100;
     public static final int BTN_R1 = 0x00000200;
@@ -85,7 +85,7 @@ public final class TritonIds {
     public static final int BTN_DPAD_RIGHT = 0x00000800;
     public static final int BTN_DPAD_LEFT = 0x00001000;
     public static final int BTN_DPAD_UP = 0x00002000;
-    public static final int BTN_MENU = 0x00004000;
+    public static final int BTN_SELECT = 0x00004000;
     public static final int BTN_STICK_LEFT_PRESS = 0x00008000;
     public static final int BTN_STEAM = 0x00010000;
     public static final int BTN_PADDLE_L4 = 0x00020000;
@@ -102,27 +102,19 @@ public final class TritonIds {
     /** Capacitive grip sensors; both were seen live while the controller was held. */
     public static final int BTN_GRIP_RIGHT_TOUCH = 0x10000000;
 
-    /*
-     * ------------------------------------------------- physical names
-     * Aliases that say where a button is, for the two whose protocol names turned out to be
-     * misleading on real hardware. These have to come after every bit above, because the aliases
-     * reference them.
-     */
-    /**
-     * The small button above the right stick.
-     *
-     * <p>
-     * Measured, and it contradicts the labels: SDL calls this bit {@code View} and the other one
-     * {@code Menu}, which is the Steam Deck arrangement -- View on the left, Menu on the right.
-     * This controller is the other way round. The owner pressed the button above the right stick,
-     * found nothing bound to it, and reported it as broken; that button is this bit. Code about
-     * this controller should say where a button <i>is</i>, because the label was wrong once
-     * already and a wrong label survives every review.
-     */
-    public static final int BTN_RIGHT_SMALL = BTN_VIEW;
-    /** The small button above the left stick. Unassigned. */
-    public static final int BTN_LEFT_SMALL = BTN_MENU;
     public static final int BTN_GRIP_LEFT_TOUCH = 0x20000000;
+
+    /*
+     * ------------------------------------------------- the two small front buttons
+     * Start is the one above the right stick and it is what opens and closes the pause screen; its
+     * mark is three horizontal bars. Select is the one above the left stick and it is unassigned;
+     * its mark is two overlapping rectangles. Both positions and both marks were confirmed on the
+     * real controller.
+     * SDL calls these bits View and Menu, which is the Steam Deck arrangement and does not match the
+     * hardware: on this controller 0x40 sits above the right stick. The SDL names are kept only as
+     * the wire names in this file's bit table above, because the protocol is where they come from;
+     * every bit of code that talks about a position or a mark uses Start and Select.
+     */
 
     /* ------------------------------------------------------- payload sizes */
 

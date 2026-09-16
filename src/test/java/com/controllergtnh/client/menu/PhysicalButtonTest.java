@@ -22,7 +22,7 @@ public class PhysicalButtonTest {
         assertEquals(TritonIds.BTN_Y, PhysicalButton.Y.bit);
         assertEquals(TritonIds.BTN_QAM, PhysicalButton.QAM.bit);
         assertEquals(TritonIds.BTN_STICK_RIGHT_PRESS, PhysicalButton.STICK_RIGHT_PRESS.bit);
-        assertEquals(TritonIds.BTN_VIEW, PhysicalButton.VIEW.bit);
+        assertEquals(TritonIds.BTN_START, PhysicalButton.START.bit);
         assertEquals(TritonIds.BTN_PADDLE_R4, PhysicalButton.PADDLE_R4.bit);
         assertEquals(TritonIds.BTN_PADDLE_R5, PhysicalButton.PADDLE_R5.bit);
         assertEquals(TritonIds.BTN_R1, PhysicalButton.R1.bit);
@@ -30,7 +30,7 @@ public class PhysicalButtonTest {
         assertEquals(TritonIds.BTN_DPAD_RIGHT, PhysicalButton.DPAD_RIGHT.bit);
         assertEquals(TritonIds.BTN_DPAD_LEFT, PhysicalButton.DPAD_LEFT.bit);
         assertEquals(TritonIds.BTN_DPAD_UP, PhysicalButton.DPAD_UP.bit);
-        assertEquals(TritonIds.BTN_MENU, PhysicalButton.MENU.bit);
+        assertEquals(TritonIds.BTN_SELECT, PhysicalButton.SELECT.bit);
         assertEquals(TritonIds.BTN_STICK_LEFT_PRESS, PhysicalButton.STICK_LEFT_PRESS.bit);
         assertEquals(TritonIds.BTN_STEAM, PhysicalButton.STEAM.bit);
         assertEquals(TritonIds.BTN_PADDLE_L4, PhysicalButton.PADDLE_L4.bit);

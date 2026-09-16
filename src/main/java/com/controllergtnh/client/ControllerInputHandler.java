@@ -352,12 +352,12 @@ public final class ControllerInputHandler {
     }
 
     /**
-     * Menu button opens and closes the pause screen. This is the one action that has no
-     * vanilla key binding behind it, so it goes straight to {@code displayGuiScreen}; the
-     * D-pad cursor and list scrolling need synthesised key events and are not here yet.
+     * Start opens and closes the pause screen. This is the one action that has no vanilla key
+     * binding behind it, so it goes straight to {@code displayGuiScreen}; the D-pad cursor and list
+     * scrolling need synthesised key events and are not here yet.
      */
     private void applyMenuToggle(Minecraft mc, ControllerState s, boolean guiOpen, boolean captured) {
-        boolean menu = (s.buttons & TritonProtocol.BTN_RIGHT_SMALL) != 0;
+        boolean menu = (s.buttons & TritonProtocol.BTN_START) != 0;
         boolean changed = menu != menuWasDown;
         menuWasDown = menu;
         if (!changed || captured) {

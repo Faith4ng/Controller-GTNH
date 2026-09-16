@@ -48,7 +48,7 @@ public final class TritonProtocol {
     public static final int BTN_Y = TritonIds.BTN_Y;
     public static final int BTN_QAM = TritonIds.BTN_QAM;
     public static final int BTN_STICK_RIGHT_PRESS = TritonIds.BTN_STICK_RIGHT_PRESS;
-    public static final int BTN_VIEW = TritonIds.BTN_VIEW;
+    public static final int BTN_START = TritonIds.BTN_START;
     public static final int BTN_PADDLE_R4 = TritonIds.BTN_PADDLE_R4;
     public static final int BTN_PADDLE_R5 = TritonIds.BTN_PADDLE_R5;
     public static final int BTN_R1 = TritonIds.BTN_R1;
@@ -56,7 +56,7 @@ public final class TritonProtocol {
     public static final int BTN_DPAD_RIGHT = TritonIds.BTN_DPAD_RIGHT;
     public static final int BTN_DPAD_LEFT = TritonIds.BTN_DPAD_LEFT;
     public static final int BTN_DPAD_UP = TritonIds.BTN_DPAD_UP;
-    public static final int BTN_MENU = TritonIds.BTN_MENU;
+    public static final int BTN_SELECT = TritonIds.BTN_SELECT;
     public static final int BTN_STICK_LEFT_PRESS = TritonIds.BTN_STICK_LEFT_PRESS;
     public static final int BTN_STEAM = TritonIds.BTN_STEAM;
     public static final int BTN_PADDLE_L4 = TritonIds.BTN_PADDLE_L4;
@@ -71,8 +71,6 @@ public final class TritonProtocol {
     public static final int BTN_CLICK_LEFT_PAD = TritonIds.BTN_CLICK_LEFT_PAD;
     public static final int BTN_CLICK_LEFT_TRIG = TritonIds.BTN_CLICK_LEFT_TRIG;
     public static final int BTN_GRIP_RIGHT_TOUCH = TritonIds.BTN_GRIP_RIGHT_TOUCH;
-    public static final int BTN_RIGHT_SMALL = TritonIds.BTN_RIGHT_SMALL;
-    public static final int BTN_LEFT_SMALL = TritonIds.BTN_LEFT_SMALL;
     public static final int BTN_GRIP_LEFT_TOUCH = TritonIds.BTN_GRIP_LEFT_TOUCH;
 
     public static final int PAYLOAD_LEN_STATE = TritonIds.PAYLOAD_LEN_STATE;

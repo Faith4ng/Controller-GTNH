@@ -72,7 +72,7 @@ final class ControllerBindingMapper {
         // Layout requested after the first hands-on session (docs/CONTROLS.md):
         // R2 -> attack, X / R1 -> use, L2 -> sneak, Y -> inventory
         // Triggers are analogue and only act when pulled past the threshold, which keeps a resting
-        // finger from firing a tool. B and View are deliberately unassigned now: both were reported
+        // finger from firing a tool. B and Select are deliberately unassigned now: both were reported
         // as still bound after the layout change, and "unbound" has to mean unbound.
         boolean attack = allowMovement && s.triggerRight > TRIGGER_PRESS;
         boolean use = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1));

@@ -67,7 +67,7 @@ public class ControllerBindingMapperTest {
     @Test
     public void deliberatelyUnassignedButtonsStayUnassigned() {
         assertSlots(stateWithButtons(TritonProtocol.BTN_B));
-        assertSlots(stateWithButtons(TritonProtocol.BTN_VIEW));
+        assertSlots(stateWithButtons(TritonProtocol.BTN_SELECT));
     }
 
     @Test
