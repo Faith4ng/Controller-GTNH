@@ -74,8 +74,10 @@ final class ControllerBindingMapper {
         // Triggers are analogue and only act when pulled past the threshold, which keeps a resting
         // finger from firing a tool. B and Select are deliberately unassigned now: both were reported
         // as still bound after the layout change, and "unbound" has to mean unbound.
-        boolean attack = allowMovement && s.triggerRight > TRIGGER_PRESS;
-        boolean use = allowMovement && (held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1));
+        boolean attackHeld = s.triggerRight > TRIGGER_PRESS;
+        boolean useHeld = held(s, TritonProtocol.BTN_X) || held(s, TritonProtocol.BTN_R1);
+        boolean attack = allowMovement && attackHeld;
+        boolean use = allowMovement && useHeld;
         boolean sneak = allowMovement && s.triggerLeft > TRIGGER_PRESS;
 
         // A press that was already down when a screen closed belongs to that screen, not to the
@@ -87,7 +89,13 @@ final class ControllerBindingMapper {
         }
         gate.sample(SNEAK, sneak);
         gate.sample(ATTACK, attack);
+        if (!allowMovement && attackHeld) {
+            gate.suppressUntilReleased(ATTACK);
+        }
         gate.sample(USE, use);
+        if (!allowMovement && useHeld) {
+            gate.suppressUntilReleased(USE);
+        }
         // Inventory stays reachable with a GUI open -- closing it is the same key.
         gate.sample(INVENTORY, !inventorySuppressed && held(s, TritonProtocol.BTN_Y));
         // Sprint either from the stick click, or -- if the player asked for it -- from pushing the

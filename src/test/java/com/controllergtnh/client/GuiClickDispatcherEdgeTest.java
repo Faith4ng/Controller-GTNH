@@ -21,6 +21,7 @@ public class GuiClickDispatcherEdgeTest {
         char lastTypedChar;
         int lastKeyCode;
         int mousePresses;
+        int lastMouseButton = -1;
 
         @Override
         protected void keyTyped(char typedChar, int keyCode) {
@@ -32,8 +33,12 @@ public class GuiClickDispatcherEdgeTest {
         @Override
         protected void mouseClicked(int mouseX, int mouseY, int button) {
             mousePresses++;
+            lastMouseButton = button;
         }
     }
+
+    /** Left mouse button, as Minecraft numbers them; kept local so the assertion reads plainly. */
+    private static final int BUTTON_RIGHT = 1;
 
     @Test
     public void trackingHeldBDoesNotSendEscapeToTheNextScreen() {
@@ -73,6 +78,61 @@ public class GuiClickDispatcherEdgeTest {
             "R2",
             new ControllerState.Builder().triggers(0f, 1f)
                 .build());
+    }
+
+    /**
+     * The screen-opening press belongs to the world, not to the screen that appeared.
+     *
+     * <p>
+     * X opens a crafting table from the world. The button is normally still held on the tick the
+     * container is built, and the container puts its focus on the slot nearest its middle -- first
+     * row, fifth column of the player inventory. A tracker that read the held button as a fresh
+     * press right-clicked that slot, which picks up half a stack the player never asked for.
+     */
+    @Test
+    public void screenOpeningWithXHeldDoesNotRightClickTheContainerItOpened() {
+        GuiClickDispatcher dispatcher = new GuiClickDispatcher();
+        RecordingScreen screen = new RecordingScreen();
+        ControllerState xHeld = buttons(TritonProtocol.BTN_X);
+
+        dispatcher.onScreenEnter(xHeld);
+        dispatcher.handleClick(screen, xHeld, new GuiCursor(), null, 1000L);
+
+        assertEquals("the press that opened the screen must not click in it", 0, screen.mousePresses);
+    }
+
+    @Test
+    public void releasingXAndPressingItAgainInTheNewScreenDoesRightClick() {
+        GuiClickDispatcher dispatcher = new GuiClickDispatcher();
+        RecordingScreen screen = new RecordingScreen();
+        ControllerState xHeld = buttons(TritonProtocol.BTN_X);
+
+        dispatcher.onScreenEnter(xHeld);
+        dispatcher.handleClick(screen, xHeld, new GuiCursor(), null, 1000L);
+        dispatcher.handleClick(screen, ControllerState.EMPTY, new GuiCursor(), null, 1010L);
+        dispatcher.handleClick(screen, xHeld, new GuiCursor(), null, 1020L);
+
+        assertEquals("a deliberate press in the new screen must still act", 1, screen.mousePresses);
+        assertEquals(BUTTON_RIGHT, screen.lastMouseButton);
+    }
+
+    /**
+     * A screen opening while B is held must not immediately back out of itself.
+     *
+     * <p>
+     * Same defect, the escape edge instead of the click one: 'escapeWasDown' cleared on a screen
+     * change reads the held B as a fresh press and sends ESC into the screen that just opened.
+     */
+    @Test
+    public void screenOpeningWithBHeldDoesNotBackOutOfItself() {
+        GuiClickDispatcher dispatcher = new GuiClickDispatcher();
+        RecordingScreen screen = new RecordingScreen();
+        ControllerState bHeld = buttons(TritonProtocol.BTN_B);
+
+        dispatcher.onScreenEnter(bHeld);
+        dispatcher.handleEscape(screen, bHeld);
+
+        assertEquals("the press that opened the screen must not escape out of it", 0, screen.escapeCalls);
     }
 
     private static void assertNoPressFor(String buttonName, ControllerState pressed) {

@@ -187,12 +187,38 @@ final class GuiClickDispatcher {
      * and act on it, which is how holding B to leave one screen backed out of the next one too.
      */
     void trackOnly(ControllerState s) {
+        seedFrom(s);
+        heldButton = -1;
+    }
+
+    /**
+     * Re-seed the edge trackers from the state a screen is opening into.
+     *
+     * <p>
+     * A screen can open while a button is still held: X opens a crafting table from the world, and
+     * that same physical press is still down on the tick the container appears. Clearing the
+     * trackers here would read the held button as a fresh press, and the new screen would receive a
+     * click the player never made. Where it lands is the slot nearest the screen's middle, because
+     * that is where an opening container puts its focus, and a right-click there is the half-stack
+     * pickup.
+     *
+     * <p>
+     * Adopting the state instead means a press that opened a screen belongs to the world it was made
+     * in -- the same rule {@link #trackOnly(ControllerState)} applies to a screen that owns the pad.
+     */
+    void onScreenEnter(ControllerState s) {
+        seedFrom(s);
+        heldButton = -1;
+        scrollRepeatCountdown = 0;
+    }
+
+    /** What the pad reports as down right now, with no edge remembered. */
+    private void seedFrom(ControllerState s) {
         clickWasDown = leftButtonDown(s);
         rightWasDown = (s.buttons & TritonProtocol.BTN_X) != 0;
         escapeWasDown = (s.buttons & TritonProtocol.BTN_B) != 0;
         scrollUpWasDown = (s.buttons & TritonProtocol.BTN_DPAD_UP) != 0;
         scrollDownWasDown = (s.buttons & TritonProtocol.BTN_DPAD_DOWN) != 0;
-        heldButton = -1;
     }
 
     void clear() {

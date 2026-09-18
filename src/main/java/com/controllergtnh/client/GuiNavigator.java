@@ -43,7 +43,7 @@ public final class GuiNavigator {
             return;
         }
         if (current != screen) {
-            enter(mc, current);
+            enter(mc, current, s);
         }
         if (cfg.focusNavigation) {
             collector.rebuild(current);
@@ -82,7 +82,7 @@ public final class GuiNavigator {
         // be driven with the previous screen's gesture state and pointer placement.
         GuiScreen current = mc.currentScreen;
         if (current != null && current != screen) {
-            enter(mc, current);
+            enter(mc, current, s);
         }
         pointer.updatePointer(mc, s, cfg, dtSeconds);
     }
@@ -126,9 +126,14 @@ public final class GuiNavigator {
         pointer.setArrowHidden(false);
     }
 
-    private void enter(Minecraft mc, GuiScreen current) {
+    private void enter(Minecraft mc, GuiScreen current, ControllerState s) {
         screen = current;
         pointer.onScreenEnter(mc, current);
+        // Re-seed the click edges before the frame that follows can act on them. X opens a container
+        // from the world, so the button is normally still held on the tick the screen appears; a
+        // tracker that read that as a fresh press would right-click the slot nearest the middle,
+        // which is the half-stack pickup.
+        clicks.onScreenEnter(s);
         clearHighlightState();
         focus.resetRepeat();
     }

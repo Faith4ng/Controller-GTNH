@@ -27,6 +27,19 @@ public class ControllerBindingMapperTest {
         }
     }
 
+    private static final class MappingSession {
+
+        final ButtonGate gate = new ButtonGate(GameKeyInjector.SLOT_COUNT);
+        final ControllerBindingMapper mapper = new ControllerBindingMapper(gate);
+        final Recorder recorder = new Recorder();
+        final ControllerSettings settings = settings();
+
+        void sample(ControllerState state, boolean allowMovement) {
+            mapper.sample(state, settings, allowMovement, false);
+            gate.flush(recorder);
+        }
+    }
+
     @Test
     public void leftStickAxesMapToMovementSlots() {
         assertSlots(stateWithLeftStick(0f, -0.75f), GameKeyInjector.FORWARD);
@@ -82,6 +95,65 @@ public class ControllerBindingMapperTest {
             .sticks(1f, -1f, 0f, 0f)
             .build();
         assertSlots(allMapped, settings(), false, GameKeyInjector.INVENTORY);
+    }
+
+    @Test
+    public void usePressedInGuiWaitsForReleaseBeforeWorldUse() {
+        MappingSession session = new MappingSession();
+        ControllerState xDown = stateWithButtons(TritonProtocol.BTN_X);
+
+        session.sample(xDown, false);
+        session.sample(xDown, true);
+        assertEquals(Arrays.<Integer>asList(), session.recorder.pressed);
+
+        session.sample(ControllerState.EMPTY, true);
+        session.sample(xDown, true);
+        assertEquals(Arrays.asList(GameKeyInjector.USE), session.recorder.pressed);
+    }
+
+    @Test
+    public void everyUseSourceMustReleaseBeforeTheSharedSlotRearms() {
+        MappingSession session = new MappingSession();
+        ControllerState xDown = stateWithButtons(TritonProtocol.BTN_X);
+        ControllerState r1Down = stateWithButtons(TritonProtocol.BTN_R1);
+        ControllerState bothDown = stateWithButtons(TritonProtocol.BTN_X | TritonProtocol.BTN_R1);
+
+        session.sample(r1Down, false);
+        session.sample(bothDown, true);
+        session.sample(xDown, true);
+        session.sample(r1Down, true);
+        assertEquals(Arrays.<Integer>asList(), session.recorder.pressed);
+
+        session.sample(ControllerState.EMPTY, true);
+        session.sample(r1Down, true);
+        assertEquals(Arrays.asList(GameKeyInjector.USE), session.recorder.pressed);
+    }
+
+    @Test
+    public void attackPressedInGuiWaitsForTriggerReleaseBeforeWorldAttack() {
+        MappingSession session = new MappingSession();
+        ControllerState triggerDown = new ControllerState.Builder().triggers(0f, 1f)
+            .build();
+
+        session.sample(triggerDown, false);
+        session.sample(triggerDown, true);
+        assertEquals(Arrays.<Integer>asList(), session.recorder.pressed);
+
+        session.sample(ControllerState.EMPTY, true);
+        session.sample(triggerDown, true);
+        assertEquals(Arrays.asList(GameKeyInjector.ATTACK), session.recorder.pressed);
+    }
+
+    @Test
+    public void sneakHeldInGuiResumesImmediatelyInWorld() {
+        MappingSession session = new MappingSession();
+        ControllerState triggerDown = new ControllerState.Builder().triggers(1f, 0f)
+            .build();
+
+        session.sample(triggerDown, false);
+        session.sample(triggerDown, true);
+
+        assertEquals(Arrays.asList(GameKeyInjector.SNEAK), session.recorder.pressed);
     }
 
     @Test
