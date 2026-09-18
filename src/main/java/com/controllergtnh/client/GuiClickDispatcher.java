@@ -62,10 +62,13 @@ final class GuiClickDispatcher {
         boolean right = (s.buttons & TritonProtocol.BTN_X) != 0;
 
         // Shift-click is decided inside the container from Keyboard.isKeyDown, not from a key binding,
-        // so the only way to make one is to be holding shift as the click goes in. Held for the length
-        // of this call and dropped straight after: the backend refills its key state from the native
-        // side every frame, and leaving it set is how a key ends up stuck down.
-        GuiShiftKey.set(s.triggerLeft > GUI_TRIGGER_PRESS);
+        // so the only way to make one is to be holding shift as the click goes in. Borrowed for the
+        // length of this call and handed straight back: that byte is the one the player is typing
+        // into, and nothing outside a real key event ever rewrites it, so a value left here would
+        // stay here. Writing a flat false after every click cleared the key a player was still
+        // holding, which broke shift-click with the mouse as well as with the pad.
+        boolean shift = s.triggerLeft > GUI_TRIGGER_PRESS;
+        GuiShiftKey.hold(shift);
         try {
             if (heldButton >= 0) {
                 // Held and possibly moving: this is what drags a stack between slots. Whichever button
@@ -94,7 +97,7 @@ final class GuiClickDispatcher {
             clickWasDown = left;
             rightWasDown = right;
         } finally {
-            GuiShiftKey.set(false);
+            GuiShiftKey.restore();
         }
     }
 

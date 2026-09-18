@@ -18,6 +18,15 @@ import org.lwjgl.input.Keyboard;
  * either backend's classes, which matters because this mod compiles against LWJGL2 alone.
  *
  * <p>
+ * That array is the live one the player is typing into, and nothing refills it on a timer: on
+ * lwjgl3ify it is the pointer SDL hands out for its own keyboard state, taken once when the display
+ * is created, and only a real key event ever rewrites a byte in it. So a value written here stays
+ * written until the player presses that key again. That is why shift is borrowed rather than set:
+ * {@link #hold(boolean)} remembers the byte it found and {@link #restore()} writes it back. Clearing
+ * shift after every click wrote a zero over the key a player was still holding on the keyboard, and
+ * it stayed cleared -- which broke shift-click for the mouse as well as for the pad.
+ *
+ * <p>
  * All of it fails soft. If the array cannot be found, the warning below says so once and shift does
  * nothing -- rather than the mod refusing to start, or a key getting stuck down.
  */
@@ -34,20 +43,35 @@ final class GuiShiftKey {
     private static boolean resolved;
     private static boolean unavailable;
 
+    /** Whether this mod currently has a byte of the player's key state overwritten, and what it was. */
+    private static boolean holding;
+    private static byte heldByte;
+
+    /** Set by a test to stand in for the reflected lookup, which needs a created backend. */
+    private static ByteBuffer testTarget;
+
     private GuiShiftKey() {}
 
-    static void set(boolean down) {
-        if (!resolved) {
-            if (!Keyboard.isCreated()) {
-                return; // too early to look; the next click will have what it needs
-            }
-            resolve();
+    /**
+     * Hold shift for the length of one synthetic click, remembering the player's own value first.
+     *
+     * <p>
+     * A no-op when the pad is not asking for shift: the byte is then left exactly as the player left
+     * it, which is the point. Only a trigger that is actually pulled writes anything, and
+     * {@link #restore()} puts the old value back before this mod lets go of the tick.
+     */
+    static void hold(boolean down) {
+        if (!down || holding) {
+            return;
         }
-        if (unavailable) {
+        if (!resolve()) {
             return;
         }
         try {
-            ((ByteBuffer) arrayField.get(null)).put(index, (byte) (down ? 1 : 0));
+            ByteBuffer keys = target();
+            heldByte = keys.get(index);
+            keys.put(index, (byte) 1);
+            holding = true;
         } catch (Throwable failed) {
             unavailable = true;
             com.controllergtnh.proxy.CommonProxy.log
@@ -55,7 +79,43 @@ final class GuiShiftKey {
         }
     }
 
-    private static void resolve() {
+    /** Put the player's own value back. Does nothing when nothing was borrowed. */
+    static void restore() {
+        if (!holding) {
+            return;
+        }
+        holding = false;
+        try {
+            target().put(index, heldByte);
+        } catch (Throwable failed) {
+            com.controllergtnh.proxy.CommonProxy.log
+                .warn("Shift was left as this mod set it: the key state could not be put back (" + failed + ")");
+        }
+    }
+
+    /** Where the key state lives right now; the field is re-read because the backend can replace it. */
+    private static ByteBuffer target() throws IllegalAccessException {
+        if (testTarget != null) {
+            return testTarget;
+        }
+        return (ByteBuffer) arrayField.get(null);
+    }
+
+    /** @return whether the key state can be written, resolving where it lives on first use. */
+    private static boolean resolve() {
+        if (testTarget != null) {
+            return true;
+        }
+        if (!resolved) {
+            if (!Keyboard.isCreated()) {
+                return false; // too early to look; the next click will have what it needs
+            }
+            resolveTarget();
+        }
+        return !unavailable;
+    }
+
+    private static void resolveTarget() {
         resolved = true;
         for (String name : FIELD_NAMES) {
             try {
@@ -92,5 +152,19 @@ final class GuiShiftKey {
             }
         }
         return -1;
+    }
+
+    /**
+     * Point the borrow-and-return at a buffer the caller owns, so a test can watch the byte on both
+     * sides of a click without a created backend. Clears any byte still considered borrowed.
+     */
+    static void useBufferForTest(ByteBuffer keys, int shiftIndex) {
+        testTarget = keys;
+        index = shiftIndex;
+        arrayField = null;
+        resolved = true;
+        unavailable = false;
+        holding = false;
+        heldByte = 0;
     }
 }
